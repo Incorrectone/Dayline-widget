@@ -36,7 +36,14 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val old = SnapshotStore.load(ctx)
         val forceAi = inputData.getBoolean(KEY_FORCE_AI, false)
 
-        val weather = if (st.showWeather) runCatching { WeatherSource.fetch(st.lat, st.lon) }.getOrNull() else null
+        val fetchedWeather = if (st.showWeather || st.showAqi || st.showWind) {
+            runCatching { WeatherSource.fetch(st.lat, st.lon, fetchAqi = st.showAqi) }.getOrNull()
+        } else {
+            null
+        }
+        val weather = fetchedWeather?.let { w ->
+            if (st.showAqi && w.aqi == null && old.weather?.aqi != null) w.copy(aqi = old.weather.aqi) else w
+        }
         val ut1 = if (st.showUt1) runCatching { Ut1Source.fetch(now) }.getOrNull()?.takeIf { it.isNotEmpty() } else null
         val events = runCatching { CalendarSource.read(ctx, now) }.getOrNull()
         val finalEvents = events ?: old.events.takeIf { CalendarSource.hasPermission(ctx) }
@@ -84,6 +91,10 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             flightStatus = null
         }
 
+        val activeNowPlaying = old.nowPlaying?.takeIf {
+            st.showNowPlaying && (now - it.detectedAt) in 0L..SnapshotStore.NOW_PLAYING_MAX_AGE_MS
+        }
+
         SnapshotStore.save(
             ctx,
             Snapshot(
@@ -95,6 +106,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 aiOutlook = aiOutlook,
                 aiKey = aiKey,
                 flightStatus = flightStatus,
+                nowPlaying = activeNowPlaying,
             ),
         )
         scheduleFlightWakeup(ctx, if (st.contextCards) finalEvents else null, now)

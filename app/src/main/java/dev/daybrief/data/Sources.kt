@@ -37,26 +37,44 @@ private suspend fun httpGet(url: String, headers: Map<String, String> = emptyMap
     }
 }
 
-/** Weather from Open-Meteo: free, no key. Temperatures in Celsius. */
+/** Weather, wind, and optional US AQI from Open-Meteo: free, no key. Temperatures in Celsius, wind in km/h. */
 object WeatherSource {
-    suspend fun fetch(lat: Double, lon: Double): Weather {
+    suspend fun fetch(lat: Double, lon: Double, fetchAqi: Boolean = true): Weather {
         val url = String.format(
             Locale.US,
             "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f" +
-                "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min" +
-                "&forecast_days=1&timezone=auto",
+                "&current=temperature_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m" +
+                "&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto",
             lat, lon,
         )
         val j = JSONObject(httpGet(url))
         val cur = j.getJSONObject("current")
         val daily = j.optJSONObject("daily")
+        val windKmh = cur.optDouble("wind_speed_10m").takeIf { !it.isNaN() }
+        val windDirDeg = cur.optDouble("wind_direction_10m").takeIf { !it.isNaN() }?.let { kotlin.math.round(it).toInt() }
+        val aqi = if (fetchAqi) runCatching { fetchUsAqi(lat, lon) }.getOrNull() else null
         return Weather(
             tempC = cur.getDouble("temperature_2m"),
             code = cur.getInt("weather_code"),
             isDay = cur.optInt("is_day", 1) == 1,
             hiC = daily?.optJSONArray("temperature_2m_max")?.optDouble(0)?.takeIf { !it.isNaN() },
             loC = daily?.optJSONArray("temperature_2m_min")?.optDouble(0)?.takeIf { !it.isNaN() },
+            windKmh = windKmh,
+            windDirDeg = windDirDeg,
+            aqi = aqi,
         )
+    }
+
+    private suspend fun fetchUsAqi(lat: Double, lon: Double): Int? {
+        val url = String.format(
+            Locale.US,
+            "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=%.2f&longitude=%.2f" +
+                "&current=us_aqi&timezone=auto",
+            lat, lon,
+        )
+        val j = JSONObject(httpGet(url))
+        val cur = j.optJSONObject("current") ?: return null
+        return cur.optDouble("us_aqi").takeIf { !it.isNaN() }?.let { kotlin.math.round(it).toInt() }
     }
 }
 

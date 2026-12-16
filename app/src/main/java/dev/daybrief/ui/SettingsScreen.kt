@@ -1,6 +1,8 @@
 package dev.daybrief.ui
 
 import android.Manifest
+import android.content.Intent
+import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
@@ -98,12 +100,15 @@ import dev.daybrief.data.FlightMarkerStyle
 import dev.daybrief.data.FlightProvider
 import dev.daybrief.data.GlassStyle
 import dev.daybrief.data.NanoAvailability
+import dev.daybrief.data.NowPlaying
+import dev.daybrief.data.NowPlayingListener
 import dev.daybrief.data.SecretStore
 import dev.daybrief.data.Settings
 import dev.daybrief.data.SettingsStore
 import dev.daybrief.data.SnapshotStore
 import dev.daybrief.data.SummaryLength
 import dev.daybrief.data.TempUnit
+import dev.daybrief.widget.DayBriefWidget
 import dev.daybrief.widget.GlassBackdrop
 import dev.daybrief.work.RefreshWorker
 import kotlinx.coroutines.launch
@@ -134,6 +139,8 @@ fun SettingsScreen() {
     val snackbarHostState = remember { SnackbarHostState() }
     val settings by SettingsStore.flow(context).collectAsStateWithLifecycle(initialValue = Settings())
     var hasCalendar by remember { mutableStateOf(CalendarSource.hasPermission(context)) }
+    var hasNotificationAccess by remember { mutableStateOf(NowPlayingListener.hasPermission(context)) }
+    var activeNowPlaying by remember { mutableStateOf<NowPlaying?>(SnapshotStore.load(context).nowPlaying) }
     var lastSyncedAt by remember { mutableLongStateOf(SnapshotStore.load(context).at) }
     var nanoStatus by remember { mutableStateOf<NanoAvailability?>(null) }
     var nanoProgressText by remember { mutableStateOf<String?>(null) }
@@ -152,7 +159,12 @@ fun SettingsScreen() {
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         hasCalendar = CalendarSource.hasPermission(context)
-        lastSyncedAt = SnapshotStore.load(context).at
+        hasNotificationAccess = NowPlayingListener.hasPermission(context)
+        val snap = SnapshotStore.load(context)
+        lastSyncedAt = snap.at
+        activeNowPlaying = snap.nowPlaying?.takeIf {
+            (System.currentTimeMillis() - it.detectedAt) in 0L..SnapshotStore.NOW_PLAYING_MAX_AGE_MS
+        }
         flightKeyHint = SecretStore.maskedHint(SecretStore.getFlightKey(context))
         refreshNanoStatus()
     }
@@ -168,6 +180,8 @@ fun SettingsScreen() {
     fun updateSettings(change: (Settings) -> Settings) {
         scope.launch {
             val updated = SettingsStore.update(context, change)
+            if (updated.showNowPlaying) NowPlayingListener.requestSync()
+            DayBriefWidget.refreshAll(context)
             RefreshWorker.schedule(context, updated.refreshHours)
             RefreshWorker.runNow(context)
         }
@@ -216,12 +230,20 @@ fun SettingsScreen() {
     SettingsContent(
         settings = settings,
         hasCalendar = hasCalendar,
+        hasNotificationAccess = hasNotificationAccess,
+        activeNowPlaying = activeNowPlaying,
         lastSyncedAt = lastSyncedAt,
         nanoStatus = nanoStatus,
         nanoProgressText = nanoProgressText,
         flightKeyHint = flightKeyHint,
         snackbarHostState = snackbarHostState,
         onRequestCalendar = { askCalendar.launch(Manifest.permission.READ_CALENDAR) },
+        onOpenNotificationAccess = {
+            context.startActivity(
+                Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        },
         onRefreshNow = {
             RefreshWorker.runNow(context, forceAi = true)
             lastSyncedAt = System.currentTimeMillis()
@@ -280,12 +302,15 @@ private enum class ActiveDialog {
 fun SettingsContent(
     settings: Settings,
     hasCalendar: Boolean,
+    hasNotificationAccess: Boolean,
+    activeNowPlaying: NowPlaying?,
     lastSyncedAt: Long,
     nanoStatus: NanoAvailability?,
     nanoProgressText: String?,
     flightKeyHint: String?,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onRequestCalendar: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
     onRefreshNow: () -> Unit,
     onNanoAction: () -> Unit,
     onSaveFlightApi: (FlightProvider, String?) -> Unit,
@@ -307,9 +332,7 @@ fun SettingsContent(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     var activeDialog by remember { mutableStateOf<ActiveDialog?>(null) }
     var liveGlassAmount by remember { mutableFloatStateOf(settings.glassAmount) }
-    var liveGlassIor by remember { mutableFloatStateOf(settings.glassIor) }
     LaunchedEffect(settings.glassAmount) { liveGlassAmount = settings.glassAmount }
-    LaunchedEffect(settings.glassIor) { liveGlassIor = settings.glassIor }
 
     Scaffold(
         modifier = Modifier
@@ -360,14 +383,11 @@ fun SettingsContent(
 
             item(key = "sec_background") {
                 SectionHeader("Background")
-                if (settings.background != Background.TRANSPARENT) {
-                    BackgroundPreviewCard(
-                        settings = settings,
-                        liveGlassAmount = liveGlassAmount,
-                        liveGlassIor = liveGlassIor,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                }
+                BackgroundPreviewCard(
+                    settings = settings,
+                    liveGlassAmount = liveGlassAmount,
+                )
+                Spacer(Modifier.height(10.dp))
                 SettingsGroup(itemBackground = itemBackground) {
                     item { shape, containerColor ->
                         ValueRow(
@@ -458,25 +478,6 @@ fun SettingsContent(
                                 },
                             )
                         }
-                        if (settings.glassStyle == GlassStyle.LIQUID) {
-                            item { shape, containerColor ->
-                                SliderRow(
-                                    icon = SettingIcon.Drawable(R.drawable.ic_setting_ior),
-                                    title = "Refraction (IOR)",
-                                    valueLabel = iorLabel(liveGlassIor),
-                                    value = liveGlassIor,
-                                    valueRange = 1.00f..2.42f,
-                                    shape = shape,
-                                    containerColor = containerColor,
-                                    onValueChange = { liveGlassIor = it },
-                                    onValueChangeFinished = {
-                                        val committed = (liveGlassIor * 100f).roundToInt() / 100f
-                                        liveGlassIor = committed
-                                        onUpdate { it.copy(glassIor = committed) }
-                                    },
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -504,6 +505,28 @@ fun SettingsContent(
                             shape = shape,
                             containerColor = containerColor,
                             onClick = { activeDialog = ActiveDialog.TEMP_UNIT },
+                        )
+                    }
+                    item { shape, containerColor ->
+                        SwitchRow(
+                            icon = SettingIcon.Drawable(R.drawable.ic_setting_weather),
+                            title = "Air quality (AQI)",
+                            subtitle = "US AQI from Open-Meteo (free, no key)",
+                            checked = settings.showAqi,
+                            shape = shape,
+                            containerColor = containerColor,
+                            onCheckedChange = { v -> onUpdate { it.copy(showAqi = v) } },
+                        )
+                    }
+                    item { shape, containerColor ->
+                        SwitchRow(
+                            icon = SettingIcon.Drawable(R.drawable.ic_setting_weather),
+                            title = "Wind & direction",
+                            subtitle = "Current wind speed and compass bearing",
+                            checked = settings.showWind,
+                            shape = shape,
+                            containerColor = containerColor,
+                            onCheckedChange = { v -> onUpdate { it.copy(showWind = v) } },
                         )
                     }
                     item { shape, containerColor ->
@@ -694,6 +717,33 @@ fun SettingsContent(
                             )
                         }
                     }
+                    item { shape, containerColor ->
+                        SwitchRow(
+                            icon = SettingIcon.Drawable(R.drawable.ic_setting_music),
+                            title = "Now Playing bubble",
+                            subtitle = "Alternates with busy days for playing media & Pixel Now Playing (15s / 5s)",
+                            checked = settings.showNowPlaying,
+                            shape = shape,
+                            containerColor = containerColor,
+                            onCheckedChange = { v -> onUpdate { it.copy(showNowPlaying = v) } },
+                        )
+                    }
+                    if (settings.showNowPlaying) {
+                        item { shape, containerColor ->
+                            ValueRow(
+                                icon = SettingIcon.Drawable(R.drawable.ic_setting_music),
+                                title = "Notification access",
+                                subtitle = when {
+                                    !hasNotificationAccess -> "Tap to enable Notification Access for Now Playing"
+                                    activeNowPlaying != null -> "Playing: ${activeNowPlaying.displayText()}"
+                                    else -> "Connected · watches active media & Pixel Now Playing"
+                                },
+                                shape = shape,
+                                containerColor = containerColor,
+                                onClick = onOpenNotificationAccess,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -759,7 +809,7 @@ fun SettingsContent(
                 when (it) {
                     Background.TRANSPARENT -> "Blends directly with your wallpaper"
                     Background.BLACK -> "Android Material You theme or custom color"
-                    Background.GLASS -> "Classic frosted tint or glossy Liquid Glass"
+                    Background.GLASS -> "Classic frosted tint or glossy beveled glass"
                 }
             },
             onSelect = { picked ->
@@ -1574,18 +1624,6 @@ private fun backgroundSummary(settings: Settings, glassAmount: Float): String = 
         "Solid color · ${GlassBackdrop.formatHex(settings.solidColor)}"
     }
     Background.GLASS -> "Tinted glass · ${settings.glassStyle.label} (${(glassAmount * 100).roundToInt()}%)"
-}
-
-private fun iorLabel(ior: Float): String {
-    val material = when {
-        ior < 1.08f -> "Air"
-        ior < 1.40f -> "Water"
-        ior < 1.58f -> "Glass"
-        ior < 1.72f -> "Flint"
-        ior < 2.05f -> "Sapphire"
-        else -> "Diamond"
-    }
-    return String.format(Locale.US, "%.2f · %s", ior, material)
 }
 
 private fun summaryDescription(summary: SummaryLength): String = when (summary) {

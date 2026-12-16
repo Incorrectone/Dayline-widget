@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Official @RemoteView ViewFlipper alternating between the active Now Playing bubble
+  (3 frames x 5s = 15s) and the busy-days / sky line (1 frame x 5s = 5s) with zero wakeups.
+  Each bubble uses RelativeLayout so the pill ImageView aligns strictly to the measured text container.
+-->
+<ViewFlipper xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/np_flipper"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:autoStart="true"
+    android:flipInterval="5000"
+    android:measureAllChildren="true">
+
+    <!-- Frame 0: Now Playing bubble (0-5s) -->
+    <RelativeLayout
+        android:id="@+id/np_bubble_0"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical|start">
+
+        <ImageView
+            android:id="@+id/np_bg_0"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_alignStart="@id/np_content_0"
+            android:layout_alignTop="@id/np_content_0"
+            android:layout_alignEnd="@id/np_content_0"
+            android:layout_alignBottom="@id/np_content_0"
+            android:contentDescription="@null"
+            android:scaleType="fitXY" />
+
+        <LinearLayout
+            android:id="@+id/np_content_0"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="4dp">
+
+            <ImageView
+                android:id="@+id/np_icon_0"
+                android:layout_width="12dp"
+                android:layout_height="12dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_music_note" />
+
+            <TextView
+                android:id="@+id/np_text_0"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </RelativeLayout>
+
+    <!-- Frame 1: Now Playing bubble (5-10s) -->
+    <RelativeLayout
+        android:id="@+id/np_bubble_1"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical|start">
+
+        <ImageView
+            android:id="@+id/np_bg_1"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_alignStart="@id/np_content_1"
+            android:layout_alignTop="@id/np_content_1"
+            android:layout_alignEnd="@id/np_content_1"
+            android:layout_alignBottom="@id/np_content_1"
+            android:contentDescription="@null"
+            android:scaleType="fitXY" />
+
+        <LinearLayout
+            android:id="@+id/np_content_1"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="4dp">
+
+            <ImageView
+                android:id="@+id/np_icon_1"
+                android:layout_width="12dp"
+                android:layout_height="12dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_music_note" />
+
+            <TextView
+                android:id="@+id/np_text_1"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </RelativeLayout>
+
+    <!-- Frame 2: Now Playing bubble (10-15s) -->
+    <RelativeLayout
+        android:id="@+id/np_bubble_2"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical|start">
+
+        <ImageView
+            android:id="@+id/np_bg_2"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_alignStart="@id/np_content_2"
+            android:layout_alignTop="@id/np_content_2"
+            android:layout_alignEnd="@id/np_content_2"
+            android:layout_alignBottom="@id/np_content_2"
+            android:contentDescription="@null"
+            android:scaleType="fitXY" />
+
+        <LinearLayout
+            android:id="@+id/np_content_2"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="4dp">
+
+            <ImageView
+                android:id="@+id/np_icon_2"
+                android:layout_width="12dp"
+                android:layout_height="12dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_music_note" />
+
+            <TextView
+                android:id="@+id/np_text_2"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </RelativeLayout>
+
+    <!-- Frame 3: Busy days / sky line (15-20s) -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical|start">
+
+        <TextView
+            android:id="@+id/np_alt_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_vertical|start"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingTop="3dp"
+            android:paddingBottom="4dp"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </FrameLayout>
+</ViewFlipper>

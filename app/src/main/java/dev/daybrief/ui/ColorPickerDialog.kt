@@ -46,11 +46,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.ColorFilter
@@ -61,6 +65,7 @@ import dev.daybrief.data.BirthdayStyle
 import dev.daybrief.data.FlightMarkerStyle
 import dev.daybrief.data.GlassStyle
 import dev.daybrief.data.Settings
+import dev.daybrief.data.SummaryLength
 import dev.daybrief.data.TempUnit
 import dev.daybrief.data.ThemeTone
 import dev.daybrief.widget.GlassBackdrop
@@ -135,36 +140,72 @@ fun ColorSwatchCircle(color: Color, modifier: Modifier = Modifier) {
 }
 
 /**
- * Live preview strip of the active Solid or Tinted Glass background over a subtle wallpaper gradient,
- * so Classic vs Liquid Glass, color, and amount updates are immediately visible while tuning.
+ * Live preview matching the main Wide Thin (4x1) widget layout over a vibrant wallpaper gradient,
+ * so background style, glass amount, dots, markers, AQI/wind, and flight card updates are visible in place.
  */
 @Composable
 fun BackgroundPreviewCard(
     settings: Settings,
     liveGlassAmount: Float,
-    liveGlassIor: Float,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val previewSettings = settings.copy(glassAmount = liveGlassAmount, glassIor = liveGlassIor)
+    val previewSettings = settings.copy(glassAmount = liveGlassAmount)
     val palette = GlassBackdrop.paletteFor(context, previewSettings)
+    val lightSurface = palette.ink.luminance() < 0.5f
+    val projected = palette.projectedGlass
     val today = remember { LocalDate.now() }
-    val monthText = remember(today) { DateTimeFormatter.ofPattern("MMM", Locale.getDefault()).format(today) }
+    val locale = remember { Locale.getDefault() }
+    val monthText = remember(today) { DateTimeFormatter.ofPattern("MMM", locale).format(today) }
+    val shortDay = remember(today) { DateTimeFormatter.ofPattern("EEE", locale).format(today) }
+    val fullDay = remember(today) { DateTimeFormatter.ofPattern("EEEE", locale).format(today) }
 
-    val liquidBitmap = if (previewSettings.background == Background.GLASS && previewSettings.glassStyle == GlassStyle.LIQUID) {
-        remember(previewSettings.glassColor, previewSettings.glassAmount, previewSettings.glassIor) {
-            GlassBackdrop.renderLiquidGlass(
-                widthDp = 320f,
-                heightDp = 92f,
+    val glossyBitmap = if ((previewSettings.background == Background.GLASS) && (previewSettings.glassStyle == GlassStyle.LIQUID)) {
+        remember(previewSettings.glassColor, previewSettings.glassAmount) {
+            GlassBackdrop.renderGlossyGlass(
+                widthDp = 340f,
+                heightDp = 104f,
                 tintArgb = previewSettings.glassColor,
                 amount = previewSettings.glassAmount,
-                ior = previewSettings.glassIor,
                 cornerRadiusDp = 22f,
             ).asImageBitmap()
         }
     } else {
         null
     }
+
+    val busyDotBmp = if (projected) remember(palette.busyDot) { GlassBackdrop.renderProjectedDot(palette.busyDot.toArgb(), isQuiet = false).asImageBitmap() } else null
+    val quietDotBmp = if (projected) remember(palette.dim) { GlassBackdrop.renderProjectedDot(palette.dim.toArgb(), isQuiet = true).asImageBitmap() } else null
+    val bdayDotBmp = if (projected) remember(palette.birthday) { GlassBackdrop.renderProjectedDot(palette.birthday.toArgb(), isQuiet = false).asImageBitmap() } else null
+    val flightDotBmp = if (projected) remember(palette.flight) { GlassBackdrop.renderProjectedDot(palette.flight.toArgb(), isQuiet = false).asImageBitmap() } else null
+    val todayBmp = if (projected) remember(palette.ink) { GlassBackdrop.renderProjectedIcon(context, R.drawable.ic_dot_today, palette.ink.toArgb(), 40).asImageBitmap() } else null
+    val cakeBmp = if (projected && previewSettings.birthdayStyle == BirthdayStyle.CAKE) {
+        remember(palette.birthday) { GlassBackdrop.renderProjectedIcon(context, R.drawable.ic_dot_cake, palette.birthday.toArgb(), 40).asImageBitmap() }
+    } else null
+    val planeBmp = if (projected && previewSettings.flightMarkerStyle == FlightMarkerStyle.PLANE) {
+        remember(palette.flight) { GlassBackdrop.renderProjectedIcon(context, R.drawable.ic_dot_plane, palette.flight.toArgb(), 40).asImageBitmap() }
+    } else null
+    val calIconBmp = if (projected) {
+        remember(palette.soft) { GlassBackdrop.renderProjectedIcon(context, R.drawable.ic_event, palette.soft.toArgb(), 36).asImageBitmap() }
+    } else null
+
+    val flightAccent = if (lightSurface) Color(0xFF8A5A00) else Color(0xFFFFD66B)
+    val cardBmp = if (projected) {
+        remember(flightAccent, lightSurface) {
+            GlassBackdrop.renderProjectedCard(
+                widthDp = 176f,
+                heightDp = 76f,
+                accentArgb = flightAccent.toArgb(),
+                lightSurface = lightSurface,
+                cornerRadiusDp = 13f,
+            ).asImageBitmap()
+        }
+    } else null
+    val pillBmp = if (projected) {
+        remember(flightAccent, lightSurface) {
+            GlassBackdrop.renderProjectedPill(flightAccent.toArgb(), lightSurface).asImageBitmap()
+        }
+    } else null
 
     val wallpaperBrush = Brush.linearGradient(
         colors = listOf(
@@ -175,16 +216,33 @@ fun BackgroundPreviewCard(
         ),
     )
 
+    val noPad = remember { PlatformTextStyle(includeFontPadding = false) }
+    val sampleTemp = when (previewSettings.tempUnit) {
+        TempUnit.CELSIUS -> "10°C"
+        TempUnit.FAHRENHEIT -> "50°F"
+        TempUnit.KELVIN -> "283 K"
+    }
+    val sampleRange = when (previewSettings.tempUnit) {
+        TempUnit.CELSIUS -> "Clear · 20° / 9°"
+        TempUnit.FAHRENHEIT -> "Clear · 68° / 48°"
+        TempUnit.KELVIN -> "Clear · 293 / 282 K"
+    }
+
+    // Representative 30-day sample (2x15 grid matching WideThinLayout).
+    val sampleBusy = remember { setOf(1, 3, 4, 6, 7, 17, 19) }
+    val sampleBirthdays = remember { setOf(9) }
+    val sampleFlights = remember { setOf(2, 18) }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(116.dp)
+            .height(126.dp)
             .clip(RoundedCornerShape(24.dp))
             .background(wallpaperBrush)
-            .padding(12.dp),
+            .padding(11.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val cardShape = RoundedCornerShape(20.dp)
+        val cardShape = RoundedCornerShape(22.dp)
         val cardModifier = when (previewSettings.background) {
             Background.TRANSPARENT -> Modifier.fillMaxSize().clip(cardShape)
             Background.BLACK -> Modifier
@@ -201,116 +259,429 @@ fun BackgroundPreviewCard(
         }
 
         Box(modifier = cardModifier) {
-            if (liquidBitmap != null) {
+            glossyBitmap?.let { bmp ->
                 Image(
-                    bitmap = liquidBitmap,
+                    bitmap = bmp,
                     contentDescription = null,
                     contentScale = ContentScale.FillBounds,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(
-                    modifier = Modifier
-                        .width(38.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(Color.White),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(palette.leafHeader),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(monthText, color = palette.onLeaf, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Text(
-                        today.dayOfMonth.toString(),
-                        color = Color(0xFF101418),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(vertical = 1.dp),
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = when (previewSettings.background) {
-                            Background.GLASS -> if (previewSettings.glassStyle == GlassStyle.LIQUID) {
-                                String.format(
-                                    Locale.US,
-                                    "Liquid Glass · %d%% · n=%.2f",
-                                    (previewSettings.glassAmount * 100).roundToInt(),
-                                    previewSettings.glassIor,
+                // Left column: faithful Wide Thin DayColumn (Leaf + temp/day + 2x15 dots + busy count + UT1/AQI/wind).
+                Column(modifier = Modifier.weight(0.49f).fillMaxSize()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(
+                            modifier = Modifier
+                                .width(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.White),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(palette.leafHeader)
+                                    .padding(vertical = 1.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    monthText,
+                                    color = palette.onLeaf,
+                                    style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold, platformStyle = noPad),
+                                    maxLines = 1,
+                                )
+                            }
+                            Text(
+                                today.dayOfMonth.toString(),
+                                color = Color(0xFF101418),
+                                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, platformStyle = noPad),
+                                modifier = Modifier.padding(vertical = 3.dp),
+                                maxLines = 1,
+                            )
+                        }
+                        Spacer(Modifier.width(7.dp))
+                        Column(Modifier.weight(1f)) {
+                            if (previewSettings.showDots) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (previewSettings.showWeather) {
+                                        Image(
+                                            painter = painterResource(R.drawable.ic_sky_night),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(Modifier.width(3.dp))
+                                        Text(
+                                            sampleTemp,
+                                            color = palette.ink,
+                                            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, platformStyle = noPad),
+                                            maxLines = 1,
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                    }
+                                    Text(
+                                        shortDay,
+                                        color = palette.soft,
+                                        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, platformStyle = noPad),
+                                        maxLines = 1,
+                                    )
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                val dotSize = if (projected) 6.dp else 5.dp
+                                val iconSize = if (projected) 7.5.dp else 6.5.dp
+                                Column(verticalArrangement = Arrangement.spacedBy(if (projected) 1.5.dp else 2.5.dp)) {
+                                    for (row in 0 until 2) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(if (projected) 0.8.dp else 1.5.dp),
+                                        ) {
+                                            for (col in 0 until 15) {
+                                                val idx = row * 15 + col
+                                                val isFlight = idx in sampleFlights
+                                                val isBday = idx in sampleBirthdays
+                                                when {
+                                                    isFlight && previewSettings.flightMarkerStyle == FlightMarkerStyle.PLANE -> {
+                                                        if (planeBmp != null) {
+                                                            Image(planeBmp, contentDescription = null, modifier = Modifier.size(iconSize))
+                                                        } else {
+                                                            Image(
+                                                                painter = painterResource(R.drawable.ic_dot_plane),
+                                                                contentDescription = null,
+                                                                colorFilter = ColorFilter.tint(palette.flight),
+                                                                modifier = Modifier.size(iconSize),
+                                                            )
+                                                        }
+                                                    }
+                                                    isBday && previewSettings.birthdayStyle == BirthdayStyle.CAKE -> {
+                                                        if (cakeBmp != null) {
+                                                            Image(cakeBmp, contentDescription = null, modifier = Modifier.size(iconSize))
+                                                        } else {
+                                                            Image(
+                                                                painter = painterResource(R.drawable.ic_dot_cake),
+                                                                contentDescription = null,
+                                                                colorFilter = ColorFilter.tint(palette.birthday),
+                                                                modifier = Modifier.size(iconSize),
+                                                            )
+                                                        }
+                                                    }
+                                                    idx == 0 -> {
+                                                        if (todayBmp != null) {
+                                                            Image(todayBmp, contentDescription = null, modifier = Modifier.size(dotSize))
+                                                        } else {
+                                                            Image(
+                                                                painter = painterResource(R.drawable.ic_dot_today),
+                                                                contentDescription = null,
+                                                                colorFilter = ColorFilter.tint(palette.ink),
+                                                                modifier = Modifier.size(dotSize),
+                                                            )
+                                                        }
+                                                    }
+                                                    isFlight -> {
+                                                        if (flightDotBmp != null) {
+                                                            Image(flightDotBmp, contentDescription = null, modifier = Modifier.size(dotSize))
+                                                        } else {
+                                                            Box(Modifier.size(dotSize).clip(CircleShape).background(palette.flight))
+                                                        }
+                                                    }
+                                                    isBday -> {
+                                                        if (bdayDotBmp != null) {
+                                                            Image(bdayDotBmp, contentDescription = null, modifier = Modifier.size(dotSize))
+                                                        } else {
+                                                            Box(Modifier.size(dotSize).clip(CircleShape).background(palette.birthday))
+                                                        }
+                                                    }
+                                                    else -> {
+                                                        val busy = idx in sampleBusy
+                                                        val bmp = if (busy) busyDotBmp else quietDotBmp
+                                                        if (bmp != null) {
+                                                            Image(bmp, contentDescription = null, modifier = Modifier.size(dotSize))
+                                                        } else {
+                                                            Box(Modifier.size(dotSize).clip(CircleShape).background(if (busy) palette.busyDot else palette.dim))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (previewSettings.showWeather) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Image(
+                                        painter = painterResource(R.drawable.ic_sky_night),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        sampleTemp,
+                                        color = palette.ink,
+                                        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, platformStyle = noPad),
+                                        maxLines = 1,
+                                    )
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    fullDay,
+                                    color = palette.soft,
+                                    style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, platformStyle = noPad),
+                                    maxLines = 1,
                                 )
                             } else {
-                                "Classic · ${(previewSettings.glassAmount * 100).roundToInt()}%"
+                                Text(
+                                    fullDay,
+                                    color = palette.ink,
+                                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, platformStyle = noPad),
+                                    maxLines = 1,
+                                )
                             }
-                            Background.BLACK -> if (previewSettings.solidUseTheme) {
-                                "Android theme · ${previewSettings.solidThemeTone.label}"
-                            } else {
-                                "Solid · ${GlassBackdrop.formatHex(previewSettings.solidColor)}"
+                        }
+                    }
+
+                    Spacer(Modifier.height(5.dp))
+                    if (previewSettings.showDots) {
+                        Text(
+                            "9 busy days ahead",
+                            color = palette.accent,
+                            style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, platformStyle = noPad),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else if (previewSettings.showWeather) {
+                        Text(
+                            sampleRange,
+                            color = palette.accent,
+                            style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, platformStyle = noPad),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Spacer(Modifier.weight(1f))
+
+                    val showEnv = previewSettings.showAqi || previewSettings.showWind
+                    if (previewSettings.showUt1 || showEnv) {
+                        val sampleAqiColor = if (lightSurface) Color(0xFF9A6B00) else Color(0xFFFFD66B)
+                        val sampleWind = if (previewSettings.tempUnit == TempUnit.FAHRENHEIT) {
+                            if (previewSettings.showUt1) "NW 7" else "NW 7 mph"
+                        } else {
+                            if (previewSettings.showUt1) "NW 11" else "NW 11 km/h"
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (previewSettings.showUt1) {
+                                Text(
+                                    text = "UT1 − UTC: −0.106 s",
+                                    color = palette.soft,
+                                    style = TextStyle(fontSize = 8.5.sp, platformStyle = noPad),
+                                    maxLines = 1,
+                                )
                             }
-                            Background.TRANSPARENT -> "Transparent"
-                        },
-                        color = palette.ink,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            if (showEnv) {
+                                if (previewSettings.showUt1) Spacer(Modifier.weight(1f))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (previewSettings.showAqi) {
+                                        Text(
+                                            "AQI 72",
+                                            color = sampleAqiColor,
+                                            style = TextStyle(fontSize = 8.5.sp, fontWeight = FontWeight.Bold, platformStyle = noPad),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    if (previewSettings.showWind) {
+                                        Text(
+                                            (if (previewSettings.showAqi) " · " else "") + sampleWind,
+                                            color = palette.soft,
+                                            style = TextStyle(fontSize = 8.5.sp, platformStyle = noPad),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.width(10.dp))
+
+                // Right column: faithful Wide Thin flight card + scroll hint (or brief list when flight cards are off).
+                if (previewSettings.contextCards) {
+                    Column(
+                        modifier = Modifier.weight(0.51f).fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        val sampleTemp = when (previewSettings.tempUnit) {
-                            TempUnit.CELSIUS -> "12°C"
-                            TempUnit.FAHRENHEIT -> "54°F"
-                            TempUnit.KELVIN -> "285 K"
+                        Spacer(Modifier.weight(1f))
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            if (cardBmp != null) {
+                                Image(
+                                    bitmap = cardBmp,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.FillBounds,
+                                    modifier = Modifier.matchParentSize(),
+                                )
+                            } else {
+                                Box(
+                                    Modifier
+                                        .matchParentSize()
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .background(flightAccent.copy(alpha = if (lightSurface) 0.14f else 0.15f)),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = if (cardBmp != null) 11.dp else 10.dp,
+                                        end = if (cardBmp != null) 11.dp else 10.dp,
+                                        top = 7.dp,
+                                        bottom = if (cardBmp != null) 10.dp else 7.dp,
+                                    ),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Image(
+                                            painter = painterResource(R.drawable.ic_plane),
+                                            contentDescription = null,
+                                            colorFilter = ColorFilter.tint(flightAccent),
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            "FZ 442",
+                                            color = flightAccent,
+                                            style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Bold, platformStyle = noPad),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    Box(contentAlignment = Alignment.Center) {
+                                        if (pillBmp != null) {
+                                            Image(
+                                                bitmap = pillBmp,
+                                                contentDescription = null,
+                                                contentScale = ContentScale.FillBounds,
+                                                modifier = Modifier.matchParentSize(),
+                                            )
+                                        } else {
+                                            Box(
+                                                Modifier
+                                                    .matchParentSize()
+                                                    .clip(RoundedCornerShape(7.dp))
+                                                    .background(flightAccent.copy(alpha = if (lightSurface) 0.20f else 0.24f)),
+                                            )
+                                        }
+                                        Text(
+                                            "SOON",
+                                            color = flightAccent,
+                                            style = TextStyle(fontSize = 8.sp, fontWeight = FontWeight.Bold, platformStyle = noPad),
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(
+                                                start = if (pillBmp != null) 7.dp else 6.dp,
+                                                end = if (pillBmp != null) 7.dp else 6.dp,
+                                                top = 3.dp,
+                                                bottom = if (pillBmp != null) 4.dp else 3.dp,
+                                            ),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "FZ-442 Flight",
+                                    color = palette.ink,
+                                    style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Bold, platformStyle = noPad),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    "Departs 06:00 · in 1 h 42 min",
+                                    color = palette.soft,
+                                    style = TextStyle(fontSize = 9.5.sp, platformStyle = noPad),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_chevron_down),
+                                contentDescription = null,
+                                colorFilter = ColorFilter.tint(palette.soft.copy(alpha = 0.78f)),
+                                modifier = Modifier.size(9.dp),
+                            )
+                            Text(
+                                "8 upcoming",
+                                color = palette.soft.copy(alpha = 0.78f),
+                                style = TextStyle(fontSize = 8.5.sp, fontWeight = FontWeight.Medium, platformStyle = noPad),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.weight(0.51f).fillMaxSize(),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        if (previewSettings.summary != SummaryLength.OFF) {
+                            Text(
+                                "Training next week and weekend plans ahead.",
+                                color = palette.soft,
+                                style = TextStyle(fontSize = 10.sp, lineHeight = 13.sp, platformStyle = noPad),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(5.dp))
                         }
                         Text(
-                            text = "$sampleTemp ·",
-                            color = palette.accent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            "Team Sync at 10:00; +2",
+                            color = palette.ink,
+                            style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, platformStyle = noPad),
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(palette.busyDot))
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(palette.dim))
-                        if (previewSettings.birthdayStyle == BirthdayStyle.CAKE) {
-                            Image(
-                                painter = painterResource(R.drawable.ic_dot_cake),
-                                contentDescription = null,
-                                colorFilter = ColorFilter.tint(palette.birthday),
-                                modifier = Modifier.size(9.dp),
-                            )
-                        } else {
-                            Box(Modifier.size(6.dp).clip(CircleShape).background(palette.birthday))
+                        Spacer(Modifier.height(5.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (calIconBmp != null) {
+                                Image(calIconBmp, contentDescription = null, modifier = Modifier.size(14.dp))
+                            } else {
+                                Image(
+                                    painter = painterResource(R.drawable.ic_event),
+                                    contentDescription = null,
+                                    colorFilter = ColorFilter.tint(palette.soft),
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(5.dp))
+                            Column {
+                                Text(
+                                    "Design Review",
+                                    color = palette.ink,
+                                    style = TextStyle(fontSize = 10.sp, platformStyle = noPad),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "$shortDay · 14:00",
+                                    color = palette.soft,
+                                    style = TextStyle(fontSize = 9.sp, platformStyle = noPad),
+                                    maxLines = 1,
+                                )
+                            }
                         }
-                        if (previewSettings.flightMarkerStyle == FlightMarkerStyle.PLANE) {
-                            Image(
-                                painter = painterResource(R.drawable.ic_dot_plane),
-                                contentDescription = null,
-                                colorFilter = ColorFilter.tint(palette.flight),
-                                modifier = Modifier.size(9.dp),
-                            )
-                        } else {
-                            Box(Modifier.size(6.dp).clip(CircleShape).background(palette.flight))
-                        }
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(palette.busyDot))
                     }
-                    Text(
-                        text = "UT1 − UTC −0.105 s",
-                        color = palette.soft,
-                        fontSize = 9.sp,
-                        maxLines = 1,
-                    )
                 }
             }
         }

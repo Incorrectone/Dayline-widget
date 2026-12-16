@@ -4,7 +4,16 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Weather(val tempC: Double, val code: Int, val isDay: Boolean, val hiC: Double?, val loC: Double?)
+data class Weather(
+    val tempC: Double,
+    val code: Int,
+    val isDay: Boolean,
+    val hiC: Double?,
+    val loC: Double?,
+    val windKmh: Double? = null,
+    val windDirDeg: Int? = null,
+    val aqi: Int? = null,
+)
 data class Ut1Point(val mjd: Int, val value: Double)
 data class Event(
     val id: Long,
@@ -31,6 +40,16 @@ data class LiveFlightStatus(
     val fetchedAt: Long = 0L,
 )
 
+data class NowPlaying(
+    val title: String,
+    val artist: String? = null,
+    val detectedAt: Long = 0L,
+    val sourcePackage: String? = null,
+) {
+    fun displayText(includeArtist: Boolean = true): String =
+        if (includeArtist && !artist.isNullOrBlank()) "$title · $artist" else title
+}
+
 /** All that the widget draws, saved after each refresh. Each part keeps its last good value when a source fails. */
 data class Snapshot(
     val at: Long = 0,
@@ -41,11 +60,13 @@ data class Snapshot(
     val aiOutlook: String? = null,
     val aiKey: String? = null,
     val flightStatus: LiveFlightStatus? = null,
+    val nowPlaying: NowPlaying? = null,
 )
 
 object SnapshotStore {
     private const val FILE = "snapshot"
     private const val KEY = "json"
+    const val NOW_PLAYING_MAX_AGE_MS = 15L * 60_000L
 
     fun load(context: Context): Snapshot {
         val raw = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, null) ?: return Snapshot()
@@ -56,6 +77,23 @@ object SnapshotStore {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, encode(s).toString()).apply()
     }
 
+    /** Atomically updates only the active Now Playing track without overwriting other snapshot fields. */
+    @Synchronized
+    fun updateNowPlaying(context: Context, track: NowPlaying?): Boolean {
+        val current = load(context)
+        if (current.nowPlaying?.title == track?.title &&
+            current.nowPlaying?.artist == track?.artist &&
+            current.nowPlaying?.sourcePackage == track?.sourcePackage
+        ) {
+            if (track == null) return false
+            // Refresh timestamp quietly without triggering an unnecessary redraw if track is unchanged.
+            save(context, current.copy(nowPlaying = track))
+            return false
+        }
+        save(context, current.copy(nowPlaying = track))
+        return true
+    }
+
     private fun encode(s: Snapshot) = JSONObject().apply {
         put("at", s.at)
         put("weatherAt", s.weatherAt)
@@ -63,6 +101,9 @@ object SnapshotStore {
             put("weather", JSONObject().apply {
                 put("t", w.tempC); put("c", w.code); put("d", w.isDay)
                 w.hiC?.let { put("hi", it) }; w.loC?.let { put("lo", it) }
+                w.windKmh?.let { put("wSpd", it) }
+                w.windDirDeg?.let { put("wDir", it) }
+                w.aqi?.let { put("aqi", it) }
             })
         }
         put("ut1", JSONArray().apply { s.ut1.forEach { put(JSONArray().put(it.mjd).put(it.value)) } })
@@ -104,12 +145,32 @@ object SnapshotStore {
                     },
             )
         }
+        s.nowPlaying?.let { np ->
+            put(
+                "nowPlaying",
+                JSONObject()
+                    .put("t", np.title)
+                    .put("at", np.detectedAt)
+                    .apply {
+                        np.artist?.let { put("a", it) }
+                        np.sourcePackage?.let { put("pkg", it) }
+                    },
+            )
+        }
     }
 
     private fun decode(j: JSONObject): Snapshot {
         val w = j.optJSONObject("weather")?.let {
-            Weather(it.getDouble("t"), it.getInt("c"), it.optBoolean("d", true),
-                if (it.has("hi")) it.getDouble("hi") else null, if (it.has("lo")) it.getDouble("lo") else null)
+            Weather(
+                tempC = it.getDouble("t"),
+                code = it.getInt("c"),
+                isDay = it.optBoolean("d", true),
+                hiC = if (it.has("hi")) it.getDouble("hi") else null,
+                loC = if (it.has("lo")) it.getDouble("lo") else null,
+                windKmh = if (it.has("wSpd")) it.optDouble("wSpd").takeIf { v -> !v.isNaN() } else null,
+                windDirDeg = if (it.has("wDir")) it.optInt("wDir") else null,
+                aqi = if (it.has("aqi")) it.optInt("aqi") else null,
+            )
         }
         val ut1 = j.optJSONArray("ut1")?.let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { Ut1Point(it.getInt(0), it.getDouble(1)) } } }.orEmpty()
         val events = j.optJSONArray("events")?.let { a ->
@@ -145,6 +206,16 @@ object SnapshotStore {
                 fetchedAt = f.optLong("at", 0L),
             )
         }?.takeIf { it.flightIata.isNotBlank() }
-        return Snapshot(j.optLong("at"), w, j.optLong("weatherAt"), ut1, events, aiOutlook, aiKey, flightStatus)
+        val nowPlaying = j.optJSONObject("nowPlaying")?.let { np ->
+            val title = np.optString("t").trim()
+            if (title.isBlank()) null
+            else NowPlaying(
+                title = title,
+                artist = np.optString("a").trim().takeIf { it.isNotEmpty() },
+                detectedAt = np.optLong("at", 0L),
+                sourcePackage = np.optString("pkg").trim().takeIf { it.isNotEmpty() },
+            )
+        }
+        return Snapshot(j.optLong("at"), w, j.optLong("weatherAt"), ut1, events, aiOutlook, aiKey, flightStatus, nowPlaying)
     }
 }

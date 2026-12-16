@@ -24,9 +24,10 @@ data class Settings(
     val glassStyle: GlassStyle = GlassStyle.CLASSIC,
     val glassColor: Int = 0xFF101418.toInt(),
     val glassAmount: Float = 0.55f,
-    val glassIor: Float = 1.50f,
     val refreshHours: Int = 3,
     val showWeather: Boolean = true,
+    val showAqi: Boolean = true,
+    val showWind: Boolean = true,
     val showUt1: Boolean = true,
     val showDots: Boolean = true,
     val dotUseTheme: Boolean = true,
@@ -40,6 +41,7 @@ data class Settings(
     val tapDots: Boolean = false,       // small targets are off by default: mistaps are annoying
     val tapRows: Boolean = true,
     val contextCards: Boolean = true,   // a flight soon takes over the right side
+    val showNowPlaying: Boolean = true, // Pixel Now Playing ambient song bubble alternating with busy count
     val flightProvider: FlightProvider = FlightProvider.AVIATIONSTACK,
     val aiSummary: Boolean = true,      // on-device Gemini Nano summary when available
     val showHolidays: Boolean = true,   // include public/regional holiday calendars in dots and brief
@@ -58,7 +60,7 @@ enum class Background(val label: String) {
 
 enum class GlassStyle(val label: String, val description: String) {
     CLASSIC("Classic", "Clean translucent tint — fast and lightweight"),
-    LIQUID("Liquid Glass", "iOS-style glossy sheen, depth, and specular rim"),
+    LIQUID("Glossy Glass", "Curved glass bevel, corner sheen, and raised elements"),
 }
 
 enum class ThemeTone(val label: String, val description: String) {
@@ -106,9 +108,10 @@ object SettingsStore {
         val glassStyle = stringPreferencesKey("glass_style")
         val glassColor = intPreferencesKey("glass_color")
         val glassAmount = floatPreferencesKey("glass_amount")
-        val glassIor = floatPreferencesKey("glass_ior")
         val refreshHours = intPreferencesKey("refresh_hours")
         val showWeather = booleanPreferencesKey("show_weather")
+        val showAqi = booleanPreferencesKey("show_aqi")
+        val showWind = booleanPreferencesKey("show_wind")
         val showUt1 = booleanPreferencesKey("show_ut1")
         val showDots = booleanPreferencesKey("show_dots")
         val dotUseTheme = booleanPreferencesKey("dot_use_theme")
@@ -122,6 +125,7 @@ object SettingsStore {
         val tapDots = booleanPreferencesKey("tap_dots")
         val tapRows = booleanPreferencesKey("tap_rows")
         val contextCards = booleanPreferencesKey("context_cards")
+        val showNowPlaying = booleanPreferencesKey("show_now_playing")
         val flightProvider = stringPreferencesKey("flight_provider")
         val aiSummary = booleanPreferencesKey("ai_summary")
         val showHolidays = booleanPreferencesKey("show_holidays")
@@ -143,9 +147,10 @@ object SettingsStore {
             glassStyle = runCatching { GlassStyle.valueOf(p[K.glassStyle] ?: "") }.getOrDefault(d.glassStyle),
             glassColor = p[K.glassColor] ?: d.glassColor,
             glassAmount = (p[K.glassAmount] ?: d.glassAmount).coerceIn(0.15f, 0.90f),
-            glassIor = (p[K.glassIor] ?: d.glassIor).coerceIn(1.00f, 2.42f),
             refreshHours = p[K.refreshHours] ?: d.refreshHours,
             showWeather = p[K.showWeather] ?: d.showWeather,
+            showAqi = p[K.showAqi] ?: d.showAqi,
+            showWind = p[K.showWind] ?: d.showWind,
             showUt1 = p[K.showUt1] ?: d.showUt1,
             showDots = p[K.showDots] ?: d.showDots,
             dotUseTheme = p[K.dotUseTheme] ?: d.dotUseTheme,
@@ -159,6 +164,7 @@ object SettingsStore {
             tapDots = p[K.tapDots] ?: d.tapDots,
             tapRows = p[K.tapRows] ?: d.tapRows,
             contextCards = p[K.contextCards] ?: d.contextCards,
+            showNowPlaying = p[K.showNowPlaying] ?: d.showNowPlaying,
             flightProvider = runCatching { FlightProvider.valueOf(p[K.flightProvider] ?: "") }.getOrDefault(d.flightProvider),
             aiSummary = p[K.aiSummary] ?: d.aiSummary,
             showHolidays = p[K.showHolidays] ?: d.showHolidays,
@@ -186,9 +192,10 @@ object SettingsStore {
             p[K.glassStyle] = n.glassStyle.name
             p[K.glassColor] = n.glassColor
             p[K.glassAmount] = n.glassAmount.coerceIn(0.15f, 0.90f)
-            p[K.glassIor] = n.glassIor.coerceIn(1.00f, 2.42f)
             p[K.refreshHours] = n.refreshHours
             p[K.showWeather] = n.showWeather
+            p[K.showAqi] = n.showAqi
+            p[K.showWind] = n.showWind
             p[K.showUt1] = n.showUt1
             p[K.showDots] = n.showDots
             p[K.dotUseTheme] = n.dotUseTheme
@@ -202,6 +209,7 @@ object SettingsStore {
             p[K.tapDots] = n.tapDots
             p[K.tapRows] = n.tapRows
             p[K.contextCards] = n.contextCards
+            p[K.showNowPlaying] = n.showNowPlaying
             p[K.flightProvider] = n.flightProvider.name
             p[K.aiSummary] = n.aiSummary
             p[K.showHolidays] = n.showHolidays
