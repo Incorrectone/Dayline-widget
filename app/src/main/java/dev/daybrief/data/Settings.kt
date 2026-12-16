@@ -24,13 +24,25 @@ data class Settings(
     val glassStyle: GlassStyle = GlassStyle.CLASSIC,
     val glassColor: Int = 0xFF101418.toInt(),
     val glassAmount: Float = 0.55f,
+    val glassIor: Float = 1.50f,
     val refreshHours: Int = 3,
     val showWeather: Boolean = true,
     val showUt1: Boolean = true,
     val showDots: Boolean = true,
+    val dotUseTheme: Boolean = true,
+    val dotColor: Int = 0xFFA9F0D0.toInt(),
+    val birthdayStyle: BirthdayStyle = BirthdayStyle.CAKE,
+    val birthdayUseTheme: Boolean = true,
+    val birthdayColor: Int = 0xFFFFB4C8.toInt(),
+    val flightMarkerStyle: FlightMarkerStyle = FlightMarkerStyle.PLANE,
+    val flightUseTheme: Boolean = true,
+    val flightColor: Int = 0xFF8EC5FC.toInt(),
     val tapDots: Boolean = false,       // small targets are off by default: mistaps are annoying
     val tapRows: Boolean = true,
     val contextCards: Boolean = true,   // a flight soon takes over the right side
+    val flightProvider: FlightProvider = FlightProvider.AVIATIONSTACK,
+    val aiSummary: Boolean = true,      // on-device Gemini Nano summary when available
+    val showHolidays: Boolean = true,   // include public/regional holiday calendars in dots and brief
     val tempUnit: TempUnit = TempUnit.CELSIUS,
     val summary: SummaryLength = SummaryLength.COMPACT,
     val placeName: String = "Madanpur Khadar",
@@ -56,6 +68,22 @@ enum class ThemeTone(val label: String, val description: String) {
     TERTIARY("Tertiary", "Complementary accent tone"),
 }
 
+enum class BirthdayStyle(val label: String, val description: String) {
+    CAKE("Cake icon", "Show a small cake on birthday dates"),
+    DOT("Simple dot", "Show a regular busy dot on birthday dates"),
+}
+
+enum class FlightMarkerStyle(val label: String, val description: String) {
+    PLANE("Plane icon", "Show a small plane on flight dates"),
+    DOT("Simple dot", "Show a regular busy dot on flight dates"),
+}
+
+enum class FlightProvider(val label: String, val hint: String) {
+    AVIATIONSTACK("Aviationstack", "aviationstack.com · 100 free req/mo, direct signup"),
+    AERODATABOX("AeroDataBox", "via RapidAPI · free monthly tier, date-aware"),
+    AIRLABS("AirLabs", "airlabs.co · for existing API keys"),
+}
+
 enum class TempUnit(val label: String, val symbol: String) {
     CELSIUS("Celsius", "°C"),
     FAHRENHEIT("Fahrenheit", "°F"),
@@ -78,13 +106,25 @@ object SettingsStore {
         val glassStyle = stringPreferencesKey("glass_style")
         val glassColor = intPreferencesKey("glass_color")
         val glassAmount = floatPreferencesKey("glass_amount")
+        val glassIor = floatPreferencesKey("glass_ior")
         val refreshHours = intPreferencesKey("refresh_hours")
         val showWeather = booleanPreferencesKey("show_weather")
         val showUt1 = booleanPreferencesKey("show_ut1")
         val showDots = booleanPreferencesKey("show_dots")
+        val dotUseTheme = booleanPreferencesKey("dot_use_theme")
+        val dotColor = intPreferencesKey("dot_color")
+        val birthdayStyle = stringPreferencesKey("birthday_style")
+        val birthdayUseTheme = booleanPreferencesKey("birthday_use_theme")
+        val birthdayColor = intPreferencesKey("birthday_color")
+        val flightMarkerStyle = stringPreferencesKey("flight_marker_style")
+        val flightUseTheme = booleanPreferencesKey("flight_use_theme")
+        val flightColor = intPreferencesKey("flight_color")
         val tapDots = booleanPreferencesKey("tap_dots")
         val tapRows = booleanPreferencesKey("tap_rows")
         val contextCards = booleanPreferencesKey("context_cards")
+        val flightProvider = stringPreferencesKey("flight_provider")
+        val aiSummary = booleanPreferencesKey("ai_summary")
+        val showHolidays = booleanPreferencesKey("show_holidays")
         val fahrenheit = booleanPreferencesKey("fahrenheit")
         val tempUnit = stringPreferencesKey("temp_unit")
         val summary = stringPreferencesKey("summary")
@@ -103,13 +143,25 @@ object SettingsStore {
             glassStyle = runCatching { GlassStyle.valueOf(p[K.glassStyle] ?: "") }.getOrDefault(d.glassStyle),
             glassColor = p[K.glassColor] ?: d.glassColor,
             glassAmount = (p[K.glassAmount] ?: d.glassAmount).coerceIn(0.15f, 0.90f),
+            glassIor = (p[K.glassIor] ?: d.glassIor).coerceIn(1.00f, 2.42f),
             refreshHours = p[K.refreshHours] ?: d.refreshHours,
             showWeather = p[K.showWeather] ?: d.showWeather,
             showUt1 = p[K.showUt1] ?: d.showUt1,
             showDots = p[K.showDots] ?: d.showDots,
+            dotUseTheme = p[K.dotUseTheme] ?: d.dotUseTheme,
+            dotColor = p[K.dotColor] ?: d.dotColor,
+            birthdayStyle = runCatching { BirthdayStyle.valueOf(p[K.birthdayStyle] ?: "") }.getOrDefault(d.birthdayStyle),
+            birthdayUseTheme = p[K.birthdayUseTheme] ?: d.birthdayUseTheme,
+            birthdayColor = p[K.birthdayColor] ?: d.birthdayColor,
+            flightMarkerStyle = runCatching { FlightMarkerStyle.valueOf(p[K.flightMarkerStyle] ?: "") }.getOrDefault(d.flightMarkerStyle),
+            flightUseTheme = p[K.flightUseTheme] ?: d.flightUseTheme,
+            flightColor = p[K.flightColor] ?: d.flightColor,
             tapDots = p[K.tapDots] ?: d.tapDots,
             tapRows = p[K.tapRows] ?: d.tapRows,
             contextCards = p[K.contextCards] ?: d.contextCards,
+            flightProvider = runCatching { FlightProvider.valueOf(p[K.flightProvider] ?: "") }.getOrDefault(d.flightProvider),
+            aiSummary = p[K.aiSummary] ?: d.aiSummary,
+            showHolidays = p[K.showHolidays] ?: d.showHolidays,
             tempUnit = p[K.tempUnit]?.let { runCatching { TempUnit.valueOf(it) }.getOrNull() }
                 ?: if (p[K.fahrenheit] == true) TempUnit.FAHRENHEIT else d.tempUnit,
             summary = runCatching { SummaryLength.valueOf(p[K.summary] ?: "") }.getOrDefault(d.summary),
@@ -134,13 +186,25 @@ object SettingsStore {
             p[K.glassStyle] = n.glassStyle.name
             p[K.glassColor] = n.glassColor
             p[K.glassAmount] = n.glassAmount.coerceIn(0.15f, 0.90f)
+            p[K.glassIor] = n.glassIor.coerceIn(1.00f, 2.42f)
             p[K.refreshHours] = n.refreshHours
             p[K.showWeather] = n.showWeather
             p[K.showUt1] = n.showUt1
             p[K.showDots] = n.showDots
+            p[K.dotUseTheme] = n.dotUseTheme
+            p[K.dotColor] = n.dotColor
+            p[K.birthdayStyle] = n.birthdayStyle.name
+            p[K.birthdayUseTheme] = n.birthdayUseTheme
+            p[K.birthdayColor] = n.birthdayColor
+            p[K.flightMarkerStyle] = n.flightMarkerStyle.name
+            p[K.flightUseTheme] = n.flightUseTheme
+            p[K.flightColor] = n.flightColor
             p[K.tapDots] = n.tapDots
             p[K.tapRows] = n.tapRows
             p[K.contextCards] = n.contextCards
+            p[K.flightProvider] = n.flightProvider.name
+            p[K.aiSummary] = n.aiSummary
+            p[K.showHolidays] = n.showHolidays
             p[K.tempUnit] = n.tempUnit.name
             p[K.summary] = n.summary.name
             p[K.placeName] = n.placeName

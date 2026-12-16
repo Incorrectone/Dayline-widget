@@ -5,18 +5,30 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
 
-private suspend fun httpGet(url: String): String = withContext(Dispatchers.IO) {
+private suspend fun httpGet(url: String, headers: Map<String, String> = emptyMap()): String = withContext(Dispatchers.IO) {
     val c = URL(url).openConnection() as HttpURLConnection
     c.connectTimeout = 15_000
     c.readTimeout = 20_000
     c.setRequestProperty("User-Agent", "DayBrief/0.1 (Android)")
+    headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
     try {
         if (c.responseCode !in 200..299) error("HTTP ${c.responseCode} from $url")
         c.inputStream.bufferedReader().use { it.readText() }
@@ -79,6 +91,9 @@ object Ut1Source {
 
 /** The phone's own calendars: no sign-in. Needs READ_CALENDAR. */
 object CalendarSource {
+    private val HOLIDAY_CAL = Regex("""\bholidays?\b""", RegexOption.IGNORE_CASE)
+    private val BIRTHDAY_CAL = Regex("""\bbirthdays?\b""", RegexOption.IGNORE_CASE)
+
     fun hasPermission(context: Context) =
         context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
@@ -93,18 +108,308 @@ object CalendarSource {
             CalendarContract.Instances.BEGIN,
             CalendarContract.Instances.END,
             CalendarContract.Instances.ALL_DAY,
+            CalendarContract.Instances.OWNER_ACCOUNT,
+            CalendarContract.Instances.CALENDAR_DISPLAY_NAME,
+            CalendarContract.Instances.EVENT_LOCATION,
+            CalendarContract.Instances.DESCRIPTION,
         )
-        val out = mutableListOf<Event>()
+        val deduped = linkedMapOf<String, Event>()
         context.contentResolver.query(
             builder.build(), projection, "${CalendarContract.Instances.VISIBLE} = 1", null,
             "${CalendarContract.Instances.BEGIN} ASC",
         )?.use { c ->
-            while (c.moveToNext() && out.size < 80) {
+            while (c.moveToNext() && deduped.size < 80) {
                 val title = c.getString(1)?.trim().orEmpty()
                 if (title.isEmpty()) continue
-                out += Event(id = c.getLong(0), title = title, begin = c.getLong(2), end = c.getLong(3), allDay = c.getInt(4) == 1)
+                val begin = c.getLong(2)
+                val end = c.getLong(3)
+                val allDay = c.getInt(4) == 1
+                val owner = c.getString(5).orEmpty()
+                val calName = c.getString(6).orEmpty()
+                val location = c.getString(7).orEmpty()
+                val description = c.getString(8).orEmpty()
+                val isHoliday = owner.contains("#holiday@", ignoreCase = true) || HOLIDAY_CAL.containsMatchIn(calName)
+                val isBirthdayCal = !isHoliday && (owner.contains("#contacts@", ignoreCase = true) || BIRTHDAY_CAL.containsMatchIn(calName))
+                val flight = FlightDetector.detect(title, location, description, begin, end, allDay, isHoliday, isBirthdayCal)
+                val key = "${title.lowercase(Locale.ROOT)}|$begin|$end|$allDay"
+                val existing = deduped[key]
+                if (existing == null) {
+                    deduped[key] = Event(
+                        id = c.getLong(0),
+                        title = title,
+                        begin = begin,
+                        end = end,
+                        allDay = allDay,
+                        isHoliday = isHoliday,
+                        isBirthdayCalendar = isBirthdayCal,
+                        isFlight = flight.isFlight,
+                        flightNumber = flight.flightNumber,
+                    )
+                } else {
+                    deduped[key] = existing.copy(
+                        isHoliday = existing.isHoliday && isHoliday,
+                        isBirthdayCalendar = existing.isBirthdayCalendar || isBirthdayCal,
+                        isFlight = existing.isFlight || flight.isFlight,
+                        flightNumber = existing.flightNumber ?: flight.flightNumber,
+                    )
+                }
             }
         }
-        return out
+        return deduped.values.toList()
+    }
+}
+
+/**
+ * Optional BYOK live flight status lookup supporting Aviationstack, AeroDataBox (RapidAPI), and AirLabs.
+ * Sends only the public IATA flight number (e.g. "6E850") and the user's API key over HTTPS.
+ */
+object FlightStatusSource {
+    private const val TAG = "DayBriefFlight"
+    private const val MAX_MATCH_DRIFT_MS = 12 * 3_600_000L
+    private const val PRE_DEPARTURE_LANDED_GUARD_MS = 30 * 60_000L
+    private val TIME_PART = Regex("""(\d{2}:\d{2})""")
+    private val LOCAL_DT_PART = Regex("""(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)""")
+
+    fun normalizeIata(flightNumber: String): String =
+        flightNumber.replace(Regex("""[\s-]"""), "").uppercase(Locale.US)
+
+    suspend fun fetch(
+        provider: FlightProvider,
+        flightNumber: String,
+        apiKey: String,
+        flightBeginMs: Long,
+        zone: ZoneId,
+        nowMs: Long,
+    ): LiveFlightStatus? {
+        val iata = normalizeIata(flightNumber)
+        val key = apiKey.trim()
+        if (iata.length < 3 || key.isEmpty()) return null
+        return try {
+            val result = when (provider) {
+                FlightProvider.AVIATIONSTACK -> fetchAviationstack(iata, key, flightBeginMs, zone, nowMs)
+                FlightProvider.AERODATABOX -> fetchAeroDataBox(iata, key, flightBeginMs, zone, nowMs)
+                FlightProvider.AIRLABS -> fetchAirLabs(iata, key, flightBeginMs, nowMs)
+            }
+            Log.d(TAG, "$provider $iata -> ${result?.status ?: "no matching leg"} (delay=${result?.delayMinutes})")
+            result
+        } catch (t: Throwable) {
+            Log.w(TAG, "$provider $iata lookup failed: ${t.javaClass.simpleName}: ${t.message?.replace(key, "***")}")
+            null
+        }
+    }
+
+    private suspend fun fetchAviationstack(
+        iata: String,
+        apiKey: String,
+        flightBeginMs: Long,
+        zone: ZoneId,
+        nowMs: Long,
+    ): LiveFlightStatus? {
+        val url = "https://api.aviationstack.com/v1/flights?access_key=${URLEncoder.encode(apiKey, "UTF-8")}" +
+            "&flight_iata=${URLEncoder.encode(iata, "UTF-8")}&limit=10"
+        val root = JSONObject(httpGet(url))
+        root.optJSONObject("error")?.let { err ->
+            Log.w(TAG, "Aviationstack API error: ${err.optString("type")} ${err.optString("info")}")
+            return null
+        }
+        val data = root.optJSONArray("data") ?: return null
+        val expectedDate = Instant.ofEpochMilli(flightBeginMs).atZone(zone).toLocalDate()
+
+        var bestObj: JSONObject? = null
+        var bestDiff = Long.MAX_VALUE
+        for (i in 0 until data.length()) {
+            val item = data.optJSONObject(i) ?: continue
+            val dep = item.optJSONObject("departure")
+            val depMs = parseAviationstackDepMs(dep, zone)
+            val dateStr = cleanStr(item.optString("flight_date"))
+            val dateOk = dateStr == null || runCatching {
+                abs(LocalDate.parse(dateStr).toEpochDay() - expectedDate.toEpochDay()) <= 1
+            }.getOrDefault(false)
+            if (!dateOk) continue
+
+            val diff = if (depMs != null) abs(depMs - flightBeginMs) else Long.MAX_VALUE
+            if (depMs != null && diff > MAX_MATCH_DRIFT_MS) continue
+            if (depMs == null && dateStr != expectedDate.toString()) continue
+
+            val candidateStatus = normalizeStatus(item.optString("flight_status"))
+            if (candidateStatus == "landed" && nowMs < flightBeginMs - PRE_DEPARTURE_LANDED_GUARD_MS) continue
+
+            if (diff < bestDiff) {
+                bestDiff = diff
+                bestObj = item
+            }
+        }
+        val f = bestObj ?: return null
+        val status = normalizeStatus(f.optString("flight_status")) ?: return null
+        val dep = f.optJSONObject("departure")
+        val arr = f.optJSONObject("arrival")
+        val delay = optNonNegInt(dep, "delay") ?: optNonNegInt(arr, "delay")
+        return LiveFlightStatus(
+            flightIata = iata,
+            status = status,
+            delayMinutes = delay,
+            depIata = cleanStr(dep?.optString("iata")),
+            arrIata = cleanStr(arr?.optString("iata")),
+            depTerminal = cleanStr(dep?.optString("terminal")),
+            depGate = cleanStr(dep?.optString("gate")),
+            depEstTime = extractTime(dep?.optString("estimated").orEmpty().ifBlank { dep?.optString("scheduled") }),
+            arrEstTime = extractTime(arr?.optString("estimated").orEmpty().ifBlank { arr?.optString("scheduled") }),
+            fetchedAt = nowMs,
+        )
+    }
+
+    private suspend fun fetchAeroDataBox(
+        iata: String,
+        apiKey: String,
+        flightBeginMs: Long,
+        zone: ZoneId,
+        nowMs: Long,
+    ): LiveFlightStatus? {
+        val localDate = DateTimeFormatter.ISO_LOCAL_DATE.format(Instant.ofEpochMilli(flightBeginMs).atZone(zone))
+        val url = "https://aerodatabox.p.rapidapi.com/flights/number/${URLEncoder.encode(iata, "UTF-8")}/$localDate"
+        val body = httpGet(
+            url,
+            headers = mapOf(
+                "X-RapidAPI-Key" to apiKey,
+                "X-RapidAPI-Host" to "aerodatabox.p.rapidapi.com",
+            ),
+        )
+        val arrJson = JSONArray(body)
+        var bestObj: JSONObject? = null
+        var bestDiff = Long.MAX_VALUE
+        for (i in 0 until arrJson.length()) {
+            val item = arrJson.optJSONObject(i) ?: continue
+            val depUtc = item.optJSONObject("departure")?.optJSONObject("scheduledTime")?.optString("utc")
+            val depMs = parseIsoUtcMs(depUtc)
+            val diff = if (depMs != null) abs(depMs - flightBeginMs) else 0L
+            if (depMs != null && diff > MAX_MATCH_DRIFT_MS) continue
+
+            val candidateStatus = normalizeAeroStatus(item.optString("status"))
+            if (candidateStatus == "landed" && nowMs < flightBeginMs - PRE_DEPARTURE_LANDED_GUARD_MS) continue
+
+            if (diff < bestDiff) {
+                bestDiff = diff
+                bestObj = item
+            }
+        }
+        val f = bestObj ?: return null
+        val status = normalizeAeroStatus(f.optString("status"))
+        val dep = f.optJSONObject("departure")
+        val arr = f.optJSONObject("arrival")
+        val depSched = dep?.optJSONObject("scheduledTime")?.optString("utc")
+        val depRev = dep?.optJSONObject("revisedTime")?.optString("utc")
+        val delay = diffMinutes(depSched, depRev)
+        return LiveFlightStatus(
+            flightIata = iata,
+            status = status,
+            delayMinutes = delay,
+            depIata = cleanStr(dep?.optJSONObject("airport")?.optString("iata")),
+            arrIata = cleanStr(arr?.optJSONObject("airport")?.optString("iata")),
+            depTerminal = cleanStr(dep?.optString("terminal")),
+            depGate = cleanStr(dep?.optString("gate")),
+            depEstTime = extractTime(
+                dep?.optJSONObject("revisedTime")?.optString("local")
+                    ?: dep?.optJSONObject("scheduledTime")?.optString("local"),
+            ),
+            arrEstTime = extractTime(
+                arr?.optJSONObject("revisedTime")?.optString("local")
+                    ?: arr?.optJSONObject("scheduledTime")?.optString("local"),
+            ),
+            fetchedAt = nowMs,
+        )
+    }
+
+    private suspend fun fetchAirLabs(
+        iata: String,
+        apiKey: String,
+        flightBeginMs: Long,
+        nowMs: Long,
+    ): LiveFlightStatus? {
+        val url = "https://airlabs.co/api/v9/flight?flight_iata=${URLEncoder.encode(iata, "UTF-8")}" +
+            "&api_key=${URLEncoder.encode(apiKey, "UTF-8")}"
+        val root = JSONObject(httpGet(url))
+        val r = root.optJSONObject("response") ?: return null
+        val status = normalizeStatus(r.optString("status")) ?: return null
+
+        val depTsSec = if (!r.isNull("dep_time_ts") && r.has("dep_time_ts")) r.optLong("dep_time_ts", -1L) else -1L
+        val depMs = if (depTsSec > 0L) depTsSec * 1000L else parseUtcLocalFormatMs(r.optString("dep_time_utc"))
+        if (depMs != null && abs(depMs - flightBeginMs) > MAX_MATCH_DRIFT_MS) return null
+        if (status == "landed" && nowMs < flightBeginMs - PRE_DEPARTURE_LANDED_GUARD_MS) return null
+
+        val delay = listOf("dep_delayed", "delayed", "arr_delayed").firstNotNullOfOrNull { optNonNegInt(r, it) }
+        return LiveFlightStatus(
+            flightIata = iata,
+            status = status,
+            delayMinutes = delay,
+            depIata = cleanStr(r.optString("dep_iata")),
+            arrIata = cleanStr(r.optString("arr_iata")),
+            depTerminal = cleanStr(r.optString("dep_terminal")),
+            depGate = cleanStr(r.optString("dep_gate")),
+            depEstTime = extractTime(r.optString("dep_estimated").ifBlank { r.optString("dep_time") }),
+            arrEstTime = extractTime(r.optString("arr_estimated").ifBlank { r.optString("arr_time") }),
+            fetchedAt = nowMs,
+        )
+    }
+
+    private fun normalizeStatus(raw: String): String? = when (raw.trim().lowercase(Locale.US)) {
+        "" -> null
+        "active", "en-route" -> "en-route"
+        "landed" -> "landed"
+        "cancelled", "canceled" -> "cancelled"
+        else -> "scheduled"
+    }
+
+    private fun normalizeAeroStatus(raw: String): String {
+        val s = raw.trim().lowercase(Locale.US)
+        return when {
+            s.contains("cancel") -> "cancelled"
+            s.contains("arrived") || s.contains("landed") -> "landed"
+            s.contains("enroute") || s.contains("departed") || s.contains("approach") -> "en-route"
+            else -> "scheduled"
+        }
+    }
+
+    /** Aviationstack formats departure.scheduled in local airport wall-clock time with a literal "+00:00". */
+    private fun parseAviationstackDepMs(dep: JSONObject?, fallbackZone: ZoneId): Long? {
+        val raw = cleanStr(dep?.optString("scheduled")) ?: return null
+        val match = LOCAL_DT_PART.find(raw) ?: return null
+        val tzName = cleanStr(dep?.optString("timezone"))
+        val depZone = tzName?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: fallbackZone
+        return runCatching {
+            val ldt = LocalDateTime.parse("${match.groupValues[1]}T${match.groupValues[2]}")
+            ldt.atZone(depZone).toInstant().toEpochMilli()
+        }.getOrNull()
+    }
+
+    private fun parseIsoUtcMs(raw: String?): Long? {
+        val clean = cleanStr(raw) ?: return null
+        return runCatching { OffsetDateTime.parse(clean.replace(" ", "T")).toInstant().toEpochMilli() }.getOrNull()
+    }
+
+    private fun parseUtcLocalFormatMs(raw: String?): Long? {
+        val clean = cleanStr(raw) ?: return null
+        val match = LOCAL_DT_PART.find(clean) ?: return null
+        return runCatching {
+            LocalDateTime.parse("${match.groupValues[1]}T${match.groupValues[2]}")
+                .toInstant(ZoneOffset.UTC)
+                .toEpochMilli()
+        }.getOrNull()
+    }
+
+    private fun optNonNegInt(obj: JSONObject?, key: String): Int? =
+        if (obj != null && !obj.isNull(key) && obj.has(key)) obj.optInt(key, -1).takeIf { it >= 0 } else null
+
+    private fun cleanStr(raw: String?): String? =
+        raw?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+
+    private fun extractTime(raw: String?): String? {
+        val clean = cleanStr(raw) ?: return null
+        return TIME_PART.find(clean)?.groupValues?.getOrNull(1)
+    }
+
+    private fun diffMinutes(scheduledUtc: String?, revisedUtc: String?): Int? {
+        val sMs = parseIsoUtcMs(scheduledUtc) ?: return null
+        val rMs = parseIsoUtcMs(revisedUtc) ?: return null
+        return ((rMs - sMs) / 60_000L).toInt().takeIf { it >= 0 }
     }
 }

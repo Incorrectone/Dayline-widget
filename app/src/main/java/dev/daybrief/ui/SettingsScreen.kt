@@ -82,14 +82,23 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.mlkit.genai.common.DownloadStatus
 import dev.daybrief.R
+import dev.daybrief.data.AiBrief
 import dev.daybrief.data.Background
+import dev.daybrief.data.BirthdayStyle
 import dev.daybrief.data.CalendarSource
+import dev.daybrief.data.FlightMarkerStyle
+import dev.daybrief.data.FlightProvider
 import dev.daybrief.data.GlassStyle
+import dev.daybrief.data.NanoAvailability
+import dev.daybrief.data.SecretStore
 import dev.daybrief.data.Settings
 import dev.daybrief.data.SettingsStore
 import dev.daybrief.data.SnapshotStore
@@ -126,16 +135,32 @@ fun SettingsScreen() {
     val settings by SettingsStore.flow(context).collectAsStateWithLifecycle(initialValue = Settings())
     var hasCalendar by remember { mutableStateOf(CalendarSource.hasPermission(context)) }
     var lastSyncedAt by remember { mutableLongStateOf(SnapshotStore.load(context).at) }
+    var nanoStatus by remember { mutableStateOf<NanoAvailability?>(null) }
+    var nanoProgressText by remember { mutableStateOf<String?>(null) }
+    var isDownloadingNano by remember { mutableStateOf(false) }
+    var flightKeyHint by remember {
+        mutableStateOf(SecretStore.maskedHint(SecretStore.getFlightKey(context)))
+    }
+
+    fun refreshNanoStatus() {
+        scope.launch {
+            nanoStatus = AiBrief.checkStatus()
+        }
+    }
+
+    LaunchedEffect(Unit) { refreshNanoStatus() }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         hasCalendar = CalendarSource.hasPermission(context)
         lastSyncedAt = SnapshotStore.load(context).at
+        flightKeyHint = SecretStore.maskedHint(SecretStore.getFlightKey(context))
+        refreshNanoStatus()
     }
 
     val askCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasCalendar = granted
         if (granted) {
-            RefreshWorker.runNow(context)
+            RefreshWorker.runNow(context, forceAi = true)
             scope.launch { snackbarHostState.showSnackbar("Calendar connected · refreshing widget") }
         }
     }
@@ -148,16 +173,85 @@ fun SettingsScreen() {
         }
     }
 
+    fun startNanoDownload() {
+        if (isDownloadingNano) return
+        isDownloadingNano = true
+        nanoStatus = NanoAvailability.DOWNLOADING
+        nanoProgressText = "Starting download…"
+        scope.launch {
+            try {
+                AiBrief.download().collect { dl ->
+                    when (dl) {
+                        is DownloadStatus.DownloadStarted -> {
+                            val totalMb = dl.bytesToDownload / (1024 * 1024)
+                            nanoProgressText = if (totalMb > 0) "Downloading ($totalMb MB)…" else "Downloading…"
+                        }
+                        is DownloadStatus.DownloadProgress -> {
+                            val mb = dl.totalBytesDownloaded / (1024 * 1024)
+                            nanoProgressText = "Downloading · $mb MB"
+                        }
+                        DownloadStatus.DownloadCompleted -> {
+                            nanoProgressText = null
+                            nanoStatus = NanoAvailability.AVAILABLE
+                            RefreshWorker.runNow(context, forceAi = true)
+                            snackbarHostState.showSnackbar("Gemini Nano ready · generating brief")
+                        }
+                        is DownloadStatus.DownloadFailed -> {
+                            nanoProgressText = null
+                            nanoStatus = AiBrief.checkStatus()
+                            snackbarHostState.showSnackbar("Download failed: ${dl.e.message ?: "try again later"}")
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                nanoProgressText = null
+                nanoStatus = AiBrief.checkStatus()
+                snackbarHostState.showSnackbar("Download failed: ${t.message ?: "error"}")
+            } finally {
+                isDownloadingNano = false
+            }
+        }
+    }
+
     SettingsContent(
         settings = settings,
         hasCalendar = hasCalendar,
         lastSyncedAt = lastSyncedAt,
+        nanoStatus = nanoStatus,
+        nanoProgressText = nanoProgressText,
+        flightKeyHint = flightKeyHint,
         snackbarHostState = snackbarHostState,
         onRequestCalendar = { askCalendar.launch(Manifest.permission.READ_CALENDAR) },
         onRefreshNow = {
-            RefreshWorker.runNow(context)
+            RefreshWorker.runNow(context, forceAi = true)
             lastSyncedAt = System.currentTimeMillis()
             scope.launch { snackbarHostState.showSnackbar("Refreshing widget…") }
+        },
+        onNanoAction = {
+            when (nanoStatus) {
+                NanoAvailability.DOWNLOADABLE -> startNanoDownload()
+                NanoAvailability.AVAILABLE -> {
+                    RefreshWorker.runNow(context, forceAi = true)
+                    scope.launch { snackbarHostState.showSnackbar("Regenerating Gemini Nano brief…") }
+                }
+                else -> refreshNanoStatus()
+            }
+        },
+        onSaveFlightApi = { provider, newKey ->
+            updateSettings { it.copy(flightProvider = provider) }
+            if (newKey != null) {
+                SecretStore.setFlightKey(context, newKey)
+                flightKeyHint = SecretStore.maskedHint(newKey)
+            }
+            RefreshWorker.runNow(context, forceAi = true)
+            scope.launch {
+                val msg = when {
+                    newKey == "" -> "Flight API key removed"
+                    newKey != null -> "${provider.label} key saved securely"
+                    else -> "Flight provider set to ${provider.label}"
+                }
+                snackbarHostState.showSnackbar(msg)
+            }
         },
         onUpdate = ::updateSettings,
     )
@@ -169,6 +263,12 @@ private enum class ActiveDialog {
     SOLID_COLOR,
     GLASS_STYLE,
     GLASS_COLOR,
+    DOT_COLOR,
+    BIRTHDAY_STYLE,
+    BIRTHDAY_COLOR,
+    FLIGHT_STYLE,
+    FLIGHT_COLOR,
+    FLIGHT_API_KEY,
     TEMP_UNIT,
     SUMMARY,
     REFRESH,
@@ -181,9 +281,14 @@ fun SettingsContent(
     settings: Settings,
     hasCalendar: Boolean,
     lastSyncedAt: Long,
+    nanoStatus: NanoAvailability?,
+    nanoProgressText: String?,
+    flightKeyHint: String?,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onRequestCalendar: () -> Unit,
     onRefreshNow: () -> Unit,
+    onNanoAction: () -> Unit,
+    onSaveFlightApi: (FlightProvider, String?) -> Unit,
     onUpdate: ((Settings) -> Settings) -> Unit,
 ) {
     val context = LocalContext.current
@@ -202,7 +307,9 @@ fun SettingsContent(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     var activeDialog by remember { mutableStateOf<ActiveDialog?>(null) }
     var liveGlassAmount by remember { mutableFloatStateOf(settings.glassAmount) }
+    var liveGlassIor by remember { mutableFloatStateOf(settings.glassIor) }
     LaunchedEffect(settings.glassAmount) { liveGlassAmount = settings.glassAmount }
+    LaunchedEffect(settings.glassIor) { liveGlassIor = settings.glassIor }
 
     Scaffold(
         modifier = Modifier
@@ -257,6 +364,7 @@ fun SettingsContent(
                     BackgroundPreviewCard(
                         settings = settings,
                         liveGlassAmount = liveGlassAmount,
+                        liveGlassIor = liveGlassIor,
                     )
                     Spacer(Modifier.height(10.dp))
                 }
@@ -350,6 +458,25 @@ fun SettingsContent(
                                 },
                             )
                         }
+                        if (settings.glassStyle == GlassStyle.LIQUID) {
+                            item { shape, containerColor ->
+                                SliderRow(
+                                    icon = SettingIcon.Drawable(R.drawable.ic_setting_ior),
+                                    title = "Refraction (IOR)",
+                                    valueLabel = iorLabel(liveGlassIor),
+                                    value = liveGlassIor,
+                                    valueRange = 1.00f..2.42f,
+                                    shape = shape,
+                                    containerColor = containerColor,
+                                    onValueChange = { liveGlassIor = it },
+                                    onValueChangeFinished = {
+                                        val committed = (liveGlassIor * 100f).roundToInt() / 100f
+                                        liveGlassIor = committed
+                                        onUpdate { it.copy(glassIor = committed) }
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -390,6 +517,77 @@ fun SettingsContent(
                             onCheckedChange = { v -> onUpdate { it.copy(showDots = v) } },
                         )
                     }
+                    if (settings.showDots) {
+                        val lightSurface = GlassBackdrop.isLightSurface(context, settings)
+                        val busySwatch = if (settings.dotUseTheme) {
+                            GlassBackdrop.resolveThemeDotColor(context, lightSurface)
+                        } else {
+                            Color(settings.dotColor or 0xFF000000.toInt())
+                        }
+                        val bdaySwatch = if (settings.birthdayUseTheme) {
+                            GlassBackdrop.resolveThemeBirthdayColor(context, lightSurface)
+                        } else {
+                            Color(settings.birthdayColor or 0xFF000000.toInt())
+                        }
+                        val flightSwatch = if (settings.flightUseTheme) {
+                            GlassBackdrop.resolveThemeFlightColor(context, lightSurface)
+                        } else {
+                            Color(settings.flightColor or 0xFF000000.toInt())
+                        }
+                        item { shape, containerColor ->
+                            ColorRow(
+                                icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
+                                title = "Busy dot color",
+                                subtitle = if (settings.dotUseTheme) "Android theme" else presetNameOrHex(settings.dotColor, ACCENT_COLOR_PRESETS),
+                                swatch = busySwatch,
+                                shape = shape,
+                                containerColor = containerColor,
+                                onClick = { activeDialog = ActiveDialog.DOT_COLOR },
+                            )
+                        }
+                        item { shape, containerColor ->
+                            ValueRow(
+                                icon = SettingIcon.Drawable(R.drawable.ic_setting_cake),
+                                title = "Birthday marker",
+                                subtitle = settings.birthdayStyle.label,
+                                shape = shape,
+                                containerColor = containerColor,
+                                onClick = { activeDialog = ActiveDialog.BIRTHDAY_STYLE },
+                            )
+                        }
+                        item { shape, containerColor ->
+                            ColorRow(
+                                icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
+                                title = "Birthday color",
+                                subtitle = if (settings.birthdayUseTheme) "Android theme" else presetNameOrHex(settings.birthdayColor, ACCENT_COLOR_PRESETS),
+                                swatch = bdaySwatch,
+                                shape = shape,
+                                containerColor = containerColor,
+                                onClick = { activeDialog = ActiveDialog.BIRTHDAY_COLOR },
+                            )
+                        }
+                        item { shape, containerColor ->
+                            ValueRow(
+                                icon = SettingIcon.Drawable(R.drawable.ic_setting_flight),
+                                title = "Flight marker",
+                                subtitle = settings.flightMarkerStyle.label,
+                                shape = shape,
+                                containerColor = containerColor,
+                                onClick = { activeDialog = ActiveDialog.FLIGHT_STYLE },
+                            )
+                        }
+                        item { shape, containerColor ->
+                            ColorRow(
+                                icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
+                                title = "Flight marker color",
+                                subtitle = if (settings.flightUseTheme) "Android theme" else presetNameOrHex(settings.flightColor, ACCENT_COLOR_PRESETS),
+                                swatch = flightSwatch,
+                                shape = shape,
+                                containerColor = containerColor,
+                                onClick = { activeDialog = ActiveDialog.FLIGHT_COLOR },
+                            )
+                        }
+                    }
                     item { shape, containerColor ->
                         SwitchRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_ut1),
@@ -407,6 +605,37 @@ fun SettingsContent(
             item(key = "sec_brief") {
                 SectionHeader("Brief & sync")
                 SettingsGroup(itemBackground = itemBackground) {
+                    item { shape, containerColor ->
+                        SwitchRow(
+                            icon = SettingIcon.Drawable(R.drawable.ic_setting_glass),
+                            title = "On-device AI summary",
+                            subtitle = "Summarize upcoming events with Gemini Nano",
+                            checked = settings.aiSummary,
+                            shape = shape,
+                            containerColor = containerColor,
+                            onCheckedChange = { v -> onUpdate { it.copy(aiSummary = v) } },
+                        )
+                    }
+                    if (settings.aiSummary) {
+                        item { shape, containerColor ->
+                            val statusSubtitle = nanoProgressText ?: when (nanoStatus) {
+                                NanoAvailability.AVAILABLE -> "Ready on this device · tap to regenerate"
+                                NanoAvailability.DOWNLOADABLE -> "Model download required · tap to download"
+                                NanoAvailability.DOWNLOADING -> "Downloading Gemini Nano…"
+                                NanoAvailability.UNAVAILABLE -> "Unavailable on this device · using standard summary"
+                                null -> "Checking Gemini Nano availability…"
+                            }
+                            ValueRow(
+                                icon = SettingIcon.Drawable(R.drawable.ic_setting_summary),
+                                title = "Gemini Nano",
+                                subtitle = statusSubtitle,
+                                enabled = nanoStatus != NanoAvailability.UNAVAILABLE && nanoStatus != NanoAvailability.DOWNLOADING,
+                                shape = shape,
+                                containerColor = containerColor,
+                                onClick = onNanoAction,
+                            )
+                        }
+                    }
                     item { shape, containerColor ->
                         ValueRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_summary),
@@ -429,6 +658,17 @@ fun SettingsContent(
                     }
                     item { shape, containerColor ->
                         SwitchRow(
+                            icon = SettingIcon.Vector(Icons.Rounded.DateRange),
+                            title = "Include public holidays",
+                            subtitle = "Show regional and religious holidays in dots and brief",
+                            checked = settings.showHolidays,
+                            shape = shape,
+                            containerColor = containerColor,
+                            onCheckedChange = { v -> onUpdate { it.copy(showHolidays = v) } },
+                        )
+                    }
+                    item { shape, containerColor ->
+                        SwitchRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_flight),
                             title = "Flight context card",
                             subtitle = "Takes over within 3 hours of departure",
@@ -437,6 +677,22 @@ fun SettingsContent(
                             containerColor = containerColor,
                             onCheckedChange = { v -> onUpdate { it.copy(contextCards = v) } },
                         )
+                    }
+                    if (settings.contextCards) {
+                        item { shape, containerColor ->
+                            ValueRow(
+                                icon = SettingIcon.Drawable(R.drawable.ic_setting_flight),
+                                title = "Live flight status (BYOK)",
+                                subtitle = if (flightKeyHint != null) {
+                                    "${settings.flightProvider.label} connected ($flightKeyHint) · delays & gates"
+                                } else {
+                                    "Optional · Aviationstack or AeroDataBox key for live delays"
+                                },
+                                shape = shape,
+                                containerColor = containerColor,
+                                onClick = { activeDialog = ActiveDialog.FLIGHT_API_KEY },
+                            )
+                        }
                     }
                 }
             }
@@ -552,6 +808,110 @@ fun SettingsContent(
             presets = GLASS_COLOR_PRESETS,
             onConfirm = { picked ->
                 onUpdate { it.copy(glassColor = picked) }
+                activeDialog = null
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        ActiveDialog.DOT_COLOR -> {
+            val lightSurface = GlassBackdrop.isLightSurface(context, settings)
+            val themeDot = GlassBackdrop.resolveThemeDotColor(context, lightSurface)
+            ColorPickerDialog(
+                title = "Busy dot color",
+                initialArgb = settings.dotColor,
+                presets = ACCENT_COLOR_PRESETS,
+                themeColor = themeDot,
+                usingTheme = settings.dotUseTheme,
+                onUseTheme = {
+                    onUpdate { it.copy(dotUseTheme = true) }
+                    activeDialog = null
+                },
+                onConfirm = { picked ->
+                    onUpdate { it.copy(dotUseTheme = false, dotColor = picked) }
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
+            )
+        }
+
+        ActiveDialog.BIRTHDAY_STYLE -> SingleChoiceDialog(
+            title = "Birthday marker",
+            options = BirthdayStyle.entries,
+            selected = settings.birthdayStyle,
+            label = { it.label },
+            description = { it.description },
+            onSelect = { picked ->
+                onUpdate { it.copy(birthdayStyle = picked) }
+                activeDialog = null
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        ActiveDialog.BIRTHDAY_COLOR -> {
+            val lightSurface = GlassBackdrop.isLightSurface(context, settings)
+            val themeBday = GlassBackdrop.resolveThemeBirthdayColor(context, lightSurface)
+            ColorPickerDialog(
+                title = "Birthday color",
+                initialArgb = settings.birthdayColor,
+                presets = ACCENT_COLOR_PRESETS,
+                themeColor = themeBday,
+                usingTheme = settings.birthdayUseTheme,
+                onUseTheme = {
+                    onUpdate { it.copy(birthdayUseTheme = true) }
+                    activeDialog = null
+                },
+                onConfirm = { picked ->
+                    onUpdate { it.copy(birthdayUseTheme = false, birthdayColor = picked) }
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
+            )
+        }
+
+        ActiveDialog.FLIGHT_STYLE -> SingleChoiceDialog(
+            title = "Flight marker",
+            options = FlightMarkerStyle.entries,
+            selected = settings.flightMarkerStyle,
+            label = { it.label },
+            description = { it.description },
+            onSelect = { picked ->
+                onUpdate { it.copy(flightMarkerStyle = picked) }
+                activeDialog = null
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        ActiveDialog.FLIGHT_COLOR -> {
+            val lightSurface = GlassBackdrop.isLightSurface(context, settings)
+            val themeFlight = GlassBackdrop.resolveThemeFlightColor(context, lightSurface)
+            ColorPickerDialog(
+                title = "Flight marker color",
+                initialArgb = settings.flightColor,
+                presets = ACCENT_COLOR_PRESETS,
+                themeColor = themeFlight,
+                usingTheme = settings.flightUseTheme,
+                onUseTheme = {
+                    onUpdate { it.copy(flightUseTheme = true) }
+                    activeDialog = null
+                },
+                onConfirm = { picked ->
+                    onUpdate { it.copy(flightUseTheme = false, flightColor = picked) }
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null },
+            )
+        }
+
+        ActiveDialog.FLIGHT_API_KEY -> FlightApiKeyDialog(
+            initialProvider = settings.flightProvider,
+            hasExistingKey = flightKeyHint != null,
+            existingHint = flightKeyHint,
+            onSave = { provider, key ->
+                onSaveFlightApi(provider, key)
+                activeDialog = null
+            },
+            onRemove = { provider ->
+                onSaveFlightApi(provider, "")
                 activeDialog = null
             },
             onDismiss = { activeDialog = null },
@@ -972,7 +1332,7 @@ private fun SettingsFooter(lastSyncedAt: Long) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            text = "Coming next: Gmail sync and on-device AI summaries (Gemini Nano or your own API key).",
+            text = "On-device summaries use Gemini Nano when available and fall back to your calendar automatically. Coming next: Gmail sync and optional cloud API key fallback.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1109,6 +1469,103 @@ private fun LocationDialog(
     )
 }
 
+@Composable
+private fun FlightApiKeyDialog(
+    initialProvider: FlightProvider,
+    hasExistingKey: Boolean,
+    existingHint: String?,
+    onSave: (FlightProvider, String?) -> Unit,
+    onRemove: (FlightProvider) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var provider by remember(initialProvider) { mutableStateOf(initialProvider) }
+    var keyInput by remember { mutableStateOf("") }
+    var reveal by remember { mutableStateOf(false) }
+
+    val cleanKey = keyInput.trim()
+    val canSave = cleanKey.length >= 8 || (hasExistingKey && cleanKey.isEmpty() && provider != initialProvider)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Live flight status (BYOK)") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Encrypted in Android Keystore. Only your public flight number is queried within 3 hours of departure for delays, gates, and live status.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Column(Modifier.selectableGroup()) {
+                    FlightProvider.entries.forEach { option ->
+                        val selected = option == provider
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.RadioButton,
+                                    onClick = { provider = option },
+                                )
+                                .padding(horizontal = 2.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = selected, onClick = null)
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = option.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = option.hint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = keyInput,
+                    onValueChange = { keyInput = it },
+                    label = {
+                        Text(
+                            if (hasExistingKey) "Replace ${provider.label} key ($existingHint)"
+                            else "${provider.label} API key",
+                        )
+                    },
+                    singleLine = true,
+                    visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        TextButton(onClick = { reveal = !reveal }) {
+                            Text(if (reveal) "Hide" else "Show")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (hasExistingKey) {
+                    TextButton(onClick = { onRemove(provider) }) { Text("Remove") }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+        confirmButton = {
+            FilledTonalButton(
+                onClick = { onSave(provider, cleanKey.takeIf { it.isNotEmpty() }) },
+                enabled = canSave,
+            ) {
+                Text("Save")
+            }
+        },
+    )
+}
+
 private fun backgroundSummary(settings: Settings, glassAmount: Float): String = when (settings.background) {
     Background.TRANSPARENT -> "Transparent"
     Background.BLACK -> if (settings.solidUseTheme) {
@@ -1117,6 +1574,18 @@ private fun backgroundSummary(settings: Settings, glassAmount: Float): String = 
         "Solid color · ${GlassBackdrop.formatHex(settings.solidColor)}"
     }
     Background.GLASS -> "Tinted glass · ${settings.glassStyle.label} (${(glassAmount * 100).roundToInt()}%)"
+}
+
+private fun iorLabel(ior: Float): String {
+    val material = when {
+        ior < 1.08f -> "Air"
+        ior < 1.40f -> "Water"
+        ior < 1.58f -> "Glass"
+        ior < 1.72f -> "Flint"
+        ior < 2.05f -> "Sapphire"
+        else -> "Diamond"
+    }
+    return String.format(Locale.US, "%.2f · %s", ior, material)
 }
 
 private fun summaryDescription(summary: SummaryLength): String = when (summary) {

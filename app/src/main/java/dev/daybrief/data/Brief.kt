@@ -17,16 +17,86 @@ data class BriefView(
     val outlook: String?,
     val rows: List<BriefRow>,
     val busyDays: Set<Int>?,      // day offsets 0..29 with something on; null without calendar access
+    val birthdayDays: Set<Int>,   // day offsets 0..29 containing a birthday event
+    val flightDays: Set<Int>,     // day offsets 0..29 containing a detected flight
     val flight: Event?,           // a flight soon: it takes over the right side
+    val flightStatus: LiveFlightStatus? = null,
 )
 
 data class BriefRow(val id: Long, val title: String, val meta: String, val event: Event)
 
-object Brief {
-    // "Flight" in any case, or a flight number such as 6E 850 or AI 101 (capitals, as airlines write them).
+object FlightDetector {
     private val FLIGHT_WORD = Regex("""\bflight\b""", RegexOption.IGNORE_CASE)
-    private val FLIGHT_NO = Regex("""\b(?:[A-Z]\d|\d[A-Z]|[A-Z]{2})\s?\d{2,4}\b""")
+    private val AVIATION_CUE = Regex(
+        """\b(?:airline|airways|airport|boarding|pnr|terminal|departure|arrival|check-?in|gate\s+[a-z0-9]+|indigo|air\s*india|akasa|spicejet|vistara|airasia|lufthansa|emirates|qatar|etihad|singapore\s+airlines|british\s+airways|air\s+france|klm|delta|united|american\s+airlines|southwest|jetblue|ana|jal|cathay|turkish|swiss|virgin|qantas)\b|✈""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val AIRPORT_ROUTE = Regex("""\b[A-Z]{3}\s*(?:→|->|–|—|-|\bto\b)\s*[A-Z]{3}\b""")
+    private val KNOWN_FLIGHT_NO = Regex(
+        """\b(6E|AI|QP|SG|UK|IX|9I|I5|FZ|G9|WY|SV|KU|GF|UL|LH|EK|QR|EY|SQ|BA|AF|KL|DL|UA|AA|WN|B6|AS|AC|NH|JL|CX|TG|MH|TK|LX|OS|VS|QF|NZ|FR|U2|W6|VY)[\s-]?(\d{2,4})\b""",
+    )
+    private val GENERIC_FLIGHT_NO = Regex("""\b([A-Z]\d|\d[A-Z]|[A-Z]{2})[\s-]?(\d{2,4})\b""")
+    private val NON_FLIGHT_WORD = Regex(
+        """\b(?:course|training|workshop|lecture|class|seminar|webinar|session|meeting|standup|sync|lab|exam|room|hall|conference|talk|presentation)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    data class Detection(val isFlight: Boolean, val flightNumber: String?)
+
+    fun detect(
+        title: String,
+        location: String,
+        description: String,
+        beginMs: Long,
+        endMs: Long,
+        allDay: Boolean,
+        isHoliday: Boolean,
+        isBirthdayCalendar: Boolean,
+    ): Detection {
+        val durationMs = endMs - beginMs
+        if (allDay || isHoliday || isBirthdayCalendar || durationMs < 20 * 60_000L || durationMs > 24 * 3_600_000L) {
+            return Detection(false, null)
+        }
+
+        val combined = "$title\n$location\n${description.take(400)}"
+        val hasTitleFlight = FLIGHT_WORD.containsMatchIn(title)
+        val hasAnyFlight = hasTitleFlight || FLIGHT_WORD.containsMatchIn(combined)
+        val hasAviationCue = AVIATION_CUE.containsMatchIn(combined)
+        val hasRoute = AIRPORT_ROUTE.containsMatchIn(title) || AIRPORT_ROUTE.containsMatchIn(location)
+        val nonFlightTitle = NON_FLIGHT_WORD.containsMatchIn(title)
+
+        val knownMatch = KNOWN_FLIGHT_NO.find(title) ?: KNOWN_FLIGHT_NO.find(combined)
+        val genericMatch = if (hasAnyFlight || hasAviationCue || hasRoute) {
+            GENERIC_FLIGHT_NO.find(title) ?: GENERIC_FLIGHT_NO.find(combined)
+        } else {
+            null
+        }
+        val match = knownMatch ?: genericMatch
+        val flightNo = match?.let { "${it.groupValues[1]} ${it.groupValues[2]}" }
+
+        val isFlight = when {
+            hasTitleFlight -> true
+            hasAnyFlight && (hasAviationCue || hasRoute || flightNo != null) -> true
+            hasAviationCue && (hasRoute || flightNo != null) -> true
+            hasRoute && !nonFlightTitle -> true
+            // Standalone known airline number in title (e.g. "6E 850 to BLR"), excluding ambiguous "AI" unless aviation context exists.
+            knownMatch != null && !nonFlightTitle && knownMatch.groupValues[1] != "AI" && KNOWN_FLIGHT_NO.containsMatchIn(title) -> true
+            else -> false
+        }
+
+        return if (isFlight) Detection(true, flightNo) else Detection(false, null)
+    }
+
+    fun isDetected(e: Event): Boolean =
+        e.isFlight || detect(e.title, "", "", e.begin, e.end, e.allDay, e.isHoliday, e.isBirthdayCalendar).isFlight
+}
+
+object Brief {
+    private val BIRTHDAY_WORD = Regex("""\b(?:birthday|bday|b-day)\b""", RegexOption.IGNORE_CASE)
     private val SERIES = Regex("""\s*[-–:]?\s*(day|part|session|week)\s*\d+\s*$""", RegexOption.IGNORE_CASE)
+    private val TRAILING_DATE = Regex("""\s*[|–—-]\s*\d{1,2}\s+[A-Za-z]{3,9}(?:\s+\d{2,4})?\s*$""")
+    private val FILLER_PREFIX = Regex("""^(?:introduction to|intro to|overview of)\s+""", RegexOption.IGNORE_CASE)
+    private val ON_THE_HOUR = Regex(""":00(?=\s*[APap][Mm]\b)""")
 
     fun dayOf(e: Event, zone: ZoneId): LocalDate =
         Instant.ofEpochMilli(e.begin).atZone(if (e.allDay) ZoneOffset.UTC else zone).toLocalDate()
@@ -37,22 +107,35 @@ object Brief {
 
     fun build(s: Snapshot, st: Settings, now: Long, zone: ZoneId, locale: Locale = Locale.getDefault()): BriefView {
         val events = s.events
-            ?: return BriefView("Allow calendar access in the app", null, emptyList(), null, null)
+            ?: return BriefView("Allow calendar access in the app", null, emptyList(), null, emptySet(), emptySet(), null)
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withZone(zone)
         val date = DateTimeFormatter.ofPattern("EEE, MMM d", locale)
-        val shortDate = DateTimeFormatter.ofPattern("MMM d", locale)
+        val dayMonth = DateTimeFormatter.ofPattern("d MMM", locale)
+        val monthOnly = DateTimeFormatter.ofPattern("MMM", locale)
 
-        val live = events.filter { if (it.allDay) lastDayOf(it, zone) >= today else it.end > now }
-        val busy = buildSet {
-            live.forEach { e ->
-                var d = maxOf(dayOf(e, zone), today)
-                val last = lastDayOf(e, zone)
-                while (!d.isAfter(last)) {
-                    val i = (d.toEpochDay() - today.toEpochDay()).toInt()
-                    if (i in 0..29) add(i)
-                    d = d.plusDays(1)
+        val live = events
+            .filter { e ->
+                val active = if (e.allDay) lastDayOf(e, zone) >= today else e.end > now
+                active && (st.showHolidays || !e.isHoliday)
+            }
+            .distinctBy { "${it.title.lowercase(locale)}|${it.begin}|${it.end}|${it.allDay}" }
+        val busy = mutableSetOf<Int>()
+        val birthdays = mutableSetOf<Int>()
+        val flights = mutableSetOf<Int>()
+        live.forEach { e ->
+            val isBirthday = !e.isHoliday && (e.isBirthdayCalendar || BIRTHDAY_WORD.containsMatchIn(e.title))
+            val isFlight = FlightDetector.isDetected(e)
+            var d = maxOf(dayOf(e, zone), today)
+            val last = lastDayOf(e, zone)
+            while (!d.isAfter(last)) {
+                val i = (d.toEpochDay() - today.toEpochDay()).toInt()
+                if (i in 0..29) {
+                    busy += i
+                    if (isBirthday) birthdays += i
+                    if (isFlight) flights += i
                 }
+                d = d.plusDays(1)
             }
         }
 
@@ -61,27 +144,84 @@ object Brief {
             todays.isEmpty() -> "Nothing left today"
             else -> {
                 val first = todays.first()
-                val at = if (first.allDay) "today" else "at " + time.format(Instant.ofEpochMilli(first.begin))
-                first.title + " " + at + if (todays.size > 1) " · +${todays.size - 1} more" else ""
+                val title = cleanTitle(first.title)
+                val at = if (first.allDay) "" else " at " + compactTime(time.format(Instant.ofEpochMilli(first.begin)))
+                val extra = if (todays.size > 1) "; +${todays.size - 1}" else ""
+                trimWords(title, 34) + at + extra
             }
         }
 
-        // The month's outlook: each series once ("Training - Day 3" and "Day 4" are one thing), with its first date.
+        // Prefer cached on-device Gemini Nano outlook when enabled and fresh; otherwise build deterministic ranges.
         val later = live.filter { dayOf(it, zone) > today }
-        val outlook = if (st.summary.items == 0 || later.isEmpty()) null else later
-            .distinctBy { it.title.replace(SERIES, "").lowercase(locale) }
-            .take(st.summary.items)
-            .joinToString(" · ") { shortDate.format(dayOf(it, zone)) + " " + it.title.replace(SERIES, "") }
+        val cachedAi = if (st.aiSummary && st.summary != SummaryLength.OFF && !s.aiOutlook.isNullOrBlank()) {
+            val expectedKey = AiBrief.inputKey(events, st.summary, st.showHolidays, now, zone)
+            s.aiOutlook.takeIf { s.aiKey == expectedKey }
+        } else {
+            null
+        }
+        val outlook = when {
+            st.summary.items == 0 || later.isEmpty() -> null
+            cachedAi != null -> cachedAi
+            else -> {
+                val grouped = linkedMapOf<String, MutableList<Event>>()
+                later.forEach { e ->
+                    val base = baseSeriesTitle(e.title)
+                    grouped.getOrPut(base.lowercase(locale)) { mutableListOf() }.add(e)
+                }
+                grouped.values
+                    .take(st.summary.items)
+                    .joinToString(", ") { group ->
+                        val label = trimWords(baseSeriesTitle(group.first().title).replace(FILLER_PREFIX, ""), 24)
+                        val start = group.minOf { dayOf(it, zone) }
+                        val end = group.maxOf { lastDayOf(it, zone) }
+                        val span = formatDateRange(start, end, dayMonth, monthOnly)
+                        "$label $span"
+                    } + "."
+            }
+        }
 
         val rows = later.map { e ->
-            val meta = date.format(dayOf(e, zone)) + if (e.allDay) "" else " · " + time.format(Instant.ofEpochMilli(e.begin))
+            val meta = date.format(dayOf(e, zone)) + if (e.allDay) "" else " · " + compactTime(time.format(Instant.ofEpochMilli(e.begin)))
             BriefRow(e.id * 31 + e.begin, e.title, meta, e)
         }
 
         val flight = if (!st.contextCards) null else live.firstOrNull {
-            !it.allDay && (FLIGHT_WORD.containsMatchIn(it.title) || FLIGHT_NO.containsMatchIn(it.title)) &&
+            FlightDetector.isDetected(it) &&
                 (it.begin - now in 0L..3 * 3_600_000L || now in it.begin..it.end)
         }
-        return BriefView(headline, outlook, rows, busy, flight)
+        val liveStatus = if (flight?.flightNumber != null && s.flightStatus != null) {
+            val expectedIata = FlightStatusSource.normalizeIata(flight.flightNumber)
+            s.flightStatus.takeIf { it.flightIata == expectedIata && (now - it.fetchedAt) < 6 * 3_600_000L }
+        } else {
+            null
+        }
+        return BriefView(headline, outlook, rows, busy, birthdays, flights, flight, liveStatus)
+    }
+
+    private fun cleanTitle(raw: String): String =
+        raw.replace(TRAILING_DATE, "").trim().ifEmpty { raw.trim() }
+
+    private fun baseSeriesTitle(raw: String): String =
+        cleanTitle(raw).replace(SERIES, "").trim().ifEmpty { raw.trim() }
+
+    private fun compactTime(formatted: String): String =
+        formatted.replace(ON_THE_HOUR, "")
+
+    private fun formatDateRange(
+        start: LocalDate,
+        end: LocalDate,
+        dayMonth: DateTimeFormatter,
+        monthOnly: DateTimeFormatter,
+    ): String = when {
+        !end.isAfter(start) -> dayMonth.format(start)
+        start.month == end.month && start.year == end.year -> "${start.dayOfMonth}–${end.dayOfMonth} ${monthOnly.format(start)}"
+        else -> "${dayMonth.format(start)}–${dayMonth.format(end)}"
+    }
+
+    private fun trimWords(text: String, maxChars: Int): String {
+        val clean = text.trim()
+        if (clean.length <= maxChars) return clean
+        val cut = clean.lastIndexOf(' ', maxChars)
+        return (if (cut >= maxChars / 2) clean.substring(0, cut) else clean.substring(0, maxChars)).trimEnd(',', ':', '-', '–', '|')
     }
 }

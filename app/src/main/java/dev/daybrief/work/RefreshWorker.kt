@@ -8,13 +8,21 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import dev.daybrief.data.AiBrief
 import dev.daybrief.data.CalendarSource
+import dev.daybrief.data.Event
+import dev.daybrief.data.FlightDetector
+import dev.daybrief.data.FlightStatusSource
+import dev.daybrief.data.SecretStore
 import dev.daybrief.data.SettingsStore
 import dev.daybrief.data.Snapshot
 import dev.daybrief.data.SnapshotStore
+import dev.daybrief.data.SummaryLength
 import dev.daybrief.data.Ut1Source
 import dev.daybrief.data.WeatherSource
 import dev.daybrief.widget.DayBriefWidget
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 /** Fetches every source, keeps the last good value of each one that fails, and redraws the widget. */
@@ -24,11 +32,57 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val ctx = applicationContext
         val st = SettingsStore.read(ctx)
         val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
         val old = SnapshotStore.load(ctx)
+        val forceAi = inputData.getBoolean(KEY_FORCE_AI, false)
 
         val weather = if (st.showWeather) runCatching { WeatherSource.fetch(st.lat, st.lon) }.getOrNull() else null
         val ut1 = if (st.showUt1) runCatching { Ut1Source.fetch(now) }.getOrNull()?.takeIf { it.isNotEmpty() } else null
         val events = runCatching { CalendarSource.read(ctx, now) }.getOrNull()
+        val finalEvents = events ?: old.events.takeIf { CalendarSource.hasPermission(ctx) }
+
+        var aiOutlook = old.aiOutlook
+        var aiKey = old.aiKey
+        if (st.aiSummary && st.summary != SummaryLength.OFF && finalEvents != null) {
+            val nextKey = AiBrief.inputKey(finalEvents, st.summary, st.showHolidays, now, zone)
+            if (forceAi || old.aiKey != nextKey || old.aiOutlook.isNullOrBlank()) {
+                val generated = AiBrief.summarize(finalEvents, st.summary, st.showHolidays, now, zone)
+                if (generated != null) {
+                    aiOutlook = generated
+                    aiKey = nextKey
+                } else if (old.aiKey != nextKey) {
+                    aiOutlook = null
+                    aiKey = null
+                }
+            }
+        }
+
+        // Optional BYOK live flight status: only polls during the active T-3h..landing window.
+        var flightStatus = old.flightStatus
+        val activeFlight = if (st.contextCards) {
+            finalEvents?.firstOrNull {
+                FlightDetector.isDetected(it) &&
+                    it.flightNumber != null &&
+                    (it.begin - now in 0L..THREE_HOURS_MS || now in it.begin..it.end)
+            }
+        } else {
+            null
+        }
+        val flightApiKey = if (activeFlight != null) SecretStore.getFlightKey(ctx) else null
+        if (activeFlight?.flightNumber != null && !flightApiKey.isNullOrBlank()) {
+            val iata = FlightStatusSource.normalizeIata(activeFlight.flightNumber)
+            val stale = old.flightStatus == null ||
+                old.flightStatus.flightIata != iata ||
+                (now - old.flightStatus.fetchedAt) >= FLIGHT_STATUS_TTL_MS
+            if (forceAi || stale) {
+                val fresh = runCatching {
+                    FlightStatusSource.fetch(st.flightProvider, activeFlight.flightNumber, flightApiKey, activeFlight.begin, zone, now)
+                }.getOrNull()
+                flightStatus = fresh
+            }
+        } else if (activeFlight == null) {
+            flightStatus = null
+        }
 
         SnapshotStore.save(
             ctx,
@@ -37,22 +91,63 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 weather = weather ?: old.weather,
                 weatherAt = if (weather != null) now else old.weatherAt,
                 ut1 = ut1 ?: old.ut1,
-                events = events ?: old.events.takeIf { CalendarSource.hasPermission(ctx) },
+                events = finalEvents,
+                aiOutlook = aiOutlook,
+                aiKey = aiKey,
+                flightStatus = flightStatus,
             ),
         )
+        scheduleFlightWakeup(ctx, if (st.contextCards) finalEvents else null, now)
         DayBriefWidget.refreshAll(ctx)
         return Result.success()
     }
 
     companion object {
+        private const val KEY_FORCE_AI = "force_ai"
+        private const val FLIGHT_WORK = "flight-wakeup"
+        private const val THREE_HOURS_MS = 3 * 3_600_000L
+        private const val ONE_DAY_MS = 24 * 3_600_000L
+        private const val ACTIVE_TICK_MS = 15 * 60_000L
+        private const val FLIGHT_STATUS_TTL_MS = 12 * 60_000L
+
         fun schedule(context: Context, hours: Int) {
             val request = PeriodicWorkRequestBuilder<RefreshWorker>(hours.coerceAtLeast(1).toLong(), TimeUnit.HOURS).build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork("refresh", ExistingPeriodicWorkPolicy.UPDATE, request)
         }
 
-        fun runNow(context: Context) {
-            WorkManager.getInstance(context)
-                .enqueueUniqueWork("refresh-now", ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<RefreshWorker>().build())
+        fun runNow(context: Context, forceAi: Boolean = false) {
+            val request = OneTimeWorkRequestBuilder<RefreshWorker>()
+                .setInputData(workDataOf(KEY_FORCE_AI to forceAi))
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork("refresh-now", ExistingWorkPolicy.REPLACE, request)
+        }
+
+        /**
+         * Schedules a targeted one-off refresh right at T-3h before an upcoming flight,
+         * every 15 min while the flight card is active, and right after landing—cancelling when idle.
+         */
+        private fun scheduleFlightWakeup(context: Context, events: List<Event>?, now: Long) {
+            val wm = WorkManager.getInstance(context)
+            val nextFlight = events
+                ?.filter { FlightDetector.isDetected(it) && it.end > now && it.begin - now <= ONE_DAY_MS }
+                ?.minByOrNull { it.begin }
+
+            if (nextFlight == null) {
+                wm.cancelUniqueWork(FLIGHT_WORK)
+                return
+            }
+
+            val windowStart = nextFlight.begin - THREE_HOURS_MS
+            val delayMs = when {
+                now < windowStart -> windowStart - now
+                now < nextFlight.end -> minOf(ACTIVE_TICK_MS, (nextFlight.end - now) + 60_000L)
+                else -> 60_000L
+            }.coerceAtLeast(60_000L)
+
+            val request = OneTimeWorkRequestBuilder<RefreshWorker>()
+                .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                .build()
+            wm.enqueueUniqueWork(FLIGHT_WORK, ExistingWorkPolicy.REPLACE, request)
         }
     }
 }

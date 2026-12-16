@@ -6,7 +6,30 @@ import org.json.JSONObject
 
 data class Weather(val tempC: Double, val code: Int, val isDay: Boolean, val hiC: Double?, val loC: Double?)
 data class Ut1Point(val mjd: Int, val value: Double)
-data class Event(val id: Long, val title: String, val begin: Long, val end: Long, val allDay: Boolean)
+data class Event(
+    val id: Long,
+    val title: String,
+    val begin: Long,
+    val end: Long,
+    val allDay: Boolean,
+    val isHoliday: Boolean = false,
+    val isBirthdayCalendar: Boolean = false,
+    val isFlight: Boolean = false,
+    val flightNumber: String? = null,
+)
+
+data class LiveFlightStatus(
+    val flightIata: String,
+    val status: String,              // scheduled, en-route, landed, cancelled
+    val delayMinutes: Int? = null,
+    val depIata: String? = null,
+    val arrIata: String? = null,
+    val depTerminal: String? = null,
+    val depGate: String? = null,
+    val depEstTime: String? = null,
+    val arrEstTime: String? = null,
+    val fetchedAt: Long = 0L,
+)
 
 /** All that the widget draws, saved after each refresh. Each part keeps its last good value when a source fails. */
 data class Snapshot(
@@ -15,6 +38,9 @@ data class Snapshot(
     val weatherAt: Long = 0,
     val ut1: List<Ut1Point> = emptyList(),
     val events: List<Event>? = null,   // null: no calendar permission yet
+    val aiOutlook: String? = null,
+    val aiKey: String? = null,
+    val flightStatus: LiveFlightStatus? = null,
 )
 
 object SnapshotStore {
@@ -42,8 +68,41 @@ object SnapshotStore {
         put("ut1", JSONArray().apply { s.ut1.forEach { put(JSONArray().put(it.mjd).put(it.value)) } })
         s.events?.let { list ->
             put("events", JSONArray().apply {
-                list.forEach { e -> put(JSONObject().put("id", e.id).put("t", e.title).put("b", e.begin).put("e", e.end).put("a", e.allDay)) }
+                list.forEach { e ->
+                    put(
+                        JSONObject()
+                            .put("id", e.id)
+                            .put("t", e.title)
+                            .put("b", e.begin)
+                            .put("e", e.end)
+                            .put("a", e.allDay)
+                            .put("hol", e.isHoliday)
+                            .put("bcal", e.isBirthdayCalendar)
+                            .put("flt", e.isFlight)
+                            .apply { e.flightNumber?.let { put("fno", it) } },
+                    )
+                }
             })
+        }
+        s.aiOutlook?.let { put("ai", it) }
+        s.aiKey?.let { put("aiKey", it) }
+        s.flightStatus?.let { f ->
+            put(
+                "flightStatus",
+                JSONObject()
+                    .put("iata", f.flightIata)
+                    .put("st", f.status)
+                    .put("at", f.fetchedAt)
+                    .apply {
+                        f.delayMinutes?.let { put("del", it) }
+                        f.depIata?.let { put("dep", it) }
+                        f.arrIata?.let { put("arr", it) }
+                        f.depTerminal?.let { put("term", it) }
+                        f.depGate?.let { put("gate", it) }
+                        f.depEstTime?.let { put("depEst", it) }
+                        f.arrEstTime?.let { put("arrEst", it) }
+                    },
+            )
         }
     }
 
@@ -54,8 +113,38 @@ object SnapshotStore {
         }
         val ut1 = j.optJSONArray("ut1")?.let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { Ut1Point(it.getInt(0), it.getDouble(1)) } } }.orEmpty()
         val events = j.optJSONArray("events")?.let { a ->
-            (0 until a.length()).map { i -> a.getJSONObject(i).let { Event(it.getLong("id"), it.getString("t"), it.getLong("b"), it.getLong("e"), it.getBoolean("a")) } }
+            (0 until a.length()).map { i ->
+                a.getJSONObject(i).let {
+                    Event(
+                        id = it.getLong("id"),
+                        title = it.getString("t"),
+                        begin = it.getLong("b"),
+                        end = it.getLong("e"),
+                        allDay = it.getBoolean("a"),
+                        isHoliday = it.optBoolean("hol", false),
+                        isBirthdayCalendar = it.optBoolean("bcal", false),
+                        isFlight = it.optBoolean("flt", false),
+                        flightNumber = if (it.has("fno")) it.optString("fno").takeIf { s -> s.isNotBlank() } else null,
+                    )
+                }
+            }
         }
-        return Snapshot(j.optLong("at"), w, j.optLong("weatherAt"), ut1, events)
+        val aiOutlook = if (j.has("ai")) j.optString("ai").takeIf { it.isNotBlank() } else null
+        val aiKey = if (j.has("aiKey")) j.optString("aiKey").takeIf { it.isNotBlank() } else null
+        val flightStatus = j.optJSONObject("flightStatus")?.let { f ->
+            LiveFlightStatus(
+                flightIata = f.optString("iata"),
+                status = f.optString("st"),
+                delayMinutes = if (f.has("del")) f.optInt("del") else null,
+                depIata = f.optString("dep").takeIf { it.isNotBlank() },
+                arrIata = f.optString("arr").takeIf { it.isNotBlank() },
+                depTerminal = f.optString("term").takeIf { it.isNotBlank() },
+                depGate = f.optString("gate").takeIf { it.isNotBlank() },
+                depEstTime = f.optString("depEst").takeIf { it.isNotBlank() },
+                arrEstTime = f.optString("arrEst").takeIf { it.isNotBlank() },
+                fetchedAt = f.optLong("at", 0L),
+            )
+        }?.takeIf { it.flightIata.isNotBlank() }
+        return Snapshot(j.optLong("at"), w, j.optLong("weatherAt"), ut1, events, aiOutlook, aiKey, flightStatus)
     }
 }
