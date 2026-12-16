@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Day Brief</string>
-    <string name="widget_description">Your day at a glance: date, weather, UT1 − UTC, the next 30 days and a brief.</string>
-    <string name="now_playing_listener_label">Day Brief · Now Playing</string>
+    <string name="app_name">Dayline</string>
+    <string name="widget_description">Your day at a glance: date, weather, AQI, UT1 − UTC, the next 30 days, Now Playing and a brief.</string>
+    <string name="now_playing_listener_label">Dayline · Now Playing</string>
 </resources>

@@ -1,6 +1,6 @@
-# Day Brief: notes for the coding agent
+# Dayline (package `dev.daybrief`): notes for the coding agent
 
-Native Android home-screen widget (Kotlin, Jetpack Glance) that rebuilds the "Day Brief" Claude widget, with its options moved into an in-app settings screen. Owner: one developer on Windows 11 with a Pixel 10 (Android 16) connected over wireless debugging.
+Native Android home-screen widget (Kotlin, Jetpack Glance) branded **Dayline** (internal package `dev.daybrief` preserved for upgrade compatibility), with all options in an in-app Material 3 Expressive settings screen and a classic 2004-Firefox-inspired skeuomorphic globe/sunrise launcher icon (`@mipmap/ic_launcher`). Owner: one developer on Windows 11 with a Pixel 10 (Android 16) connected over wireless debugging.
 
 ## Status
 
@@ -61,7 +61,7 @@ Responsive across five size classes via `LocalSize.current` (`24 dp` outer corne
   - Left column (`42%`): Leaf + weekday/temp, sky/high-low, `AQI · wind`, place name, `13 sp` busy/Now Playing slot, `3×10` dots, `UT1 − UTC:` footer.
   - Right column: Scrollable `LazyColumn` with `FlightCard`, outlook, headline, and agenda rows with `28–33 dp` rounded calendar icon tiles.
 - **Large (`w >= 300 dp`, `h >= 270 dp` — 4×3+ dashboard)**:
-  - Left column (`44%`, grouped into sub-columns under Glance's 10-child cap): Leaf + full weekday, temp, sky/high-low, `AQI · wind`, place name, `13 sp` busy/Now Playing slot, `3×10` dots, AI/outlook summary, `FlightCard`, and `UT1 − UTC:` footer.
+  - Left column (`44%`, grouped into sub-columns under Glance's 10-child cap): Leaf + full weekday, temp, sky/high-low, `AQI · wind`, place name, `13 sp` busy line + `3×10` dots, AI/outlook summary, `FlightCard`, dedicated `NowPlayingCard` (with Play/Pause and Stop `MediaControlAction` buttons for active/paused media sessions), and `UT1 − UTC:` footer.
   - Right column: Full-height scrollable schedule (`headline` + icon-badged event rows).
 - **Tall (`w < 300 dp`, `h >= 220 dp`)**:
   - Static header: Leaf + temp/weekday (with `AQI / wind` top-right when `innerW >= 165 dp`, or on its own compact line below the header when narrow), `13 sp` busy/Now Playing slot, `2×15` or `3×10` dots, and `UT1 − UTC:` above the scrollable `LazyColumn`.

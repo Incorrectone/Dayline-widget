@@ -343,7 +343,7 @@ fun SettingsContent(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             LargeTopAppBar(
-                title = { Text("Day Brief") },
+                title = { Text("Dayline") },
                 actions = {
                     IconButton(onClick = onRefreshNow) {
                         Icon(

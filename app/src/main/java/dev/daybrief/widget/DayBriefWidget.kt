@@ -27,12 +27,16 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
@@ -393,32 +397,27 @@ private fun LargeLayout(
                     Text(st.placeName, style = style(11, palette.soft), maxLines = 1, modifier = GlanceModifier.padding(top = 1.dp))
                 }
             }
-            val nowPlaying = activeNowPlaying(snap, st, now)
-            if ((st.showDots && busy != null) || nowPlaying != null) {
+            if (st.showDots && busy != null) {
                 Column(GlanceModifier.padding(top = 10.dp)) {
-                    BusyOrNowPlayingSlot(
-                        nowPlaying = nowPlaying,
-                        altText = if (st.showDots && busy != null) busyWords(busy.size) else null,
-                        altFontSize = 13,
-                        palette = palette,
-                        maxWidthDp = leftW.value,
-                        modifier = GlanceModifier.fillMaxWidth().padding(bottom = 4.dp),
+                    Text(
+                        busyWords(busy.size),
+                        style = style(13, palette.accent, FontWeight.Bold),
+                        maxLines = 1,
+                        modifier = GlanceModifier.padding(bottom = 4.dp),
                     )
-                    if (st.showDots && busy != null) {
-                        Dots(
-                            busy = busy,
-                            birthdays = view.birthdayDays,
-                            flights = view.flightDays,
-                            birthdayStyle = st.birthdayStyle,
-                            flightStyle = st.flightMarkerStyle,
-                            today = today,
-                            zone = zone,
-                            tappable = st.tapDots,
-                            room = leftW,
-                            cols = 10,
-                            palette = palette,
-                        )
-                    }
+                    Dots(
+                        busy = busy,
+                        birthdays = view.birthdayDays,
+                        flights = view.flightDays,
+                        birthdayStyle = st.birthdayStyle,
+                        flightStyle = st.flightMarkerStyle,
+                        today = today,
+                        zone = zone,
+                        tappable = st.tapDots,
+                        room = leftW,
+                        cols = 10,
+                        palette = palette,
+                    )
                 }
             }
             view.outlook?.let { o ->
@@ -431,6 +430,16 @@ private fun LargeLayout(
                         live = view.flightStatus,
                         palette = palette,
                         narrow = leftW < 185.dp,
+                        modifier = GlanceModifier.fillMaxWidth(),
+                    )
+                }
+            }
+            val nowPlaying = activeNowPlaying(snap, st, now, includePaused = true)
+            if (nowPlaying != null) {
+                Box(GlanceModifier.fillMaxWidth().padding(top = 10.dp)) {
+                    NowPlayingCard(
+                        track = nowPlaying,
+                        palette = palette,
                         modifier = GlanceModifier.fillMaxWidth(),
                     )
                 }
@@ -769,14 +778,18 @@ private fun DayColumn(
         }
         val altSize = if (st.showDots && busy != null) 13 else 12
         if (altLine != null || nowPlaying != null) {
-            Spacer(GlanceModifier.height(if (compact) 3.dp else 6.dp))
+            Spacer(GlanceModifier.height(if (compact) 2.dp else 5.dp))
             BusyOrNowPlayingSlot(
                 nowPlaying = nowPlaying,
                 altText = altLine,
                 altFontSize = altSize,
                 palette = palette,
                 maxWidthDp = width.value,
-                modifier = GlanceModifier.fillMaxWidth(),
+                modifier = if (compact && nowPlaying != null) {
+                    GlanceModifier.fillMaxWidth().height(20.dp)
+                } else {
+                    GlanceModifier.fillMaxWidth()
+                },
             )
         }
         Spacer(GlanceModifier.defaultWeight())
@@ -1565,13 +1578,191 @@ private fun windText(w: Weather, unit: TempUnit, compact: Boolean): String {
     return if (compact) "$dir$speed" else "$dir$speed ${if (useMph) "mph" else "km/h"}"
 }
 
-private fun activeNowPlaying(snap: Snapshot, st: Settings, now: Long): NowPlaying? =
-    snap.nowPlaying?.takeIf {
-        st.showNowPlaying && (now - it.detectedAt) in 0L..SnapshotStore.NOW_PLAYING_MAX_AGE_MS
+private val MEDIA_CMD_KEY = ActionParameters.Key<String>("media_cmd")
+
+/** Public ActionCallback invoked by Play/Pause and Stop buttons on the Large Now Playing card. */
+class MediaControlAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val cmd = parameters[MEDIA_CMD_KEY] ?: return
+        NowPlayingListener.dispatchMediaCommand(context, cmd)
+    }
+}
+
+private fun activeNowPlaying(
+    snap: Snapshot,
+    st: Settings,
+    now: Long,
+    includePaused: Boolean = false,
+): NowPlaying? = snap.nowPlaying?.takeIf {
+    st.showNowPlaying &&
+        (includePaused || it.isPlaying) &&
+        (now - it.detectedAt) in 0L..SnapshotStore.NOW_PLAYING_MAX_AGE_MS
+}
+
+/** Dedicated Now Playing card for Large (4x3+) widgets with Play/Pause and Stop transport controls. */
+@Composable
+private fun NowPlayingCard(
+    track: NowPlaying,
+    palette: WidgetPalette,
+    modifier: GlanceModifier = GlanceModifier,
+) {
+    val context = LocalContext.current
+    val lightBg = palette.ink.luminance() < 0.5f
+    val accent = palette.accent
+    val projected = palette.projectedGlass
+    val cardBmp = if (projected) {
+        remember(accent, lightBg) {
+            GlassBackdrop.renderProjectedCard(
+                widthDp = 188f,
+                heightDp = if (track.isControllable) 96f else 66f,
+                accentArgb = accent.toArgb(),
+                lightSurface = lightBg,
+                cornerRadiusDp = 14f,
+            )
+        }
+    } else null
+    val primaryBtnBmp = if (projected && track.isControllable) {
+        remember(accent, lightBg) {
+            GlassBackdrop.renderProjectedPill(
+                accentArgb = accent.toArgb(),
+                lightSurface = lightBg,
+                widthDp = 80f,
+                heightDp = 26f,
+            )
+        }
+    } else null
+    val stopTint = if (lightBg) Color(0xFF3E4750) else Color(0xFFD6DADF)
+    val stopBtnBmp = if (projected && track.isControllable) {
+        remember(stopTint, lightBg) {
+            GlassBackdrop.renderProjectedPill(
+                accentArgb = stopTint.toArgb(),
+                lightSurface = lightBg,
+                widthDp = 72f,
+                heightDp = 26f,
+            )
+        }
+    } else null
+
+    val cardModifier = if (cardBmp != null) {
+        modifier
+            .background(ImageProvider(cardBmp), ContentScale.FillBounds)
+            .padding(start = 11.dp, end = 11.dp, top = 8.dp, bottom = 11.dp)
+    } else {
+        modifier
+            .cornerRadius(14.dp)
+            .background(accent.copy(alpha = if (lightBg) 0.14f else 0.15f))
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     }
 
+    val tapIntent = NowPlayingListener.tapIntent(context, track)
+    Column(cardModifier) {
+        Column(
+            GlanceModifier
+                .fillMaxWidth()
+                .clickable(actionStartActivity(tapIntent)),
+        ) {
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    provider = ImageProvider(R.drawable.ic_music_note),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(ColorProvider(accent)),
+                    modifier = GlanceModifier.size(13.dp),
+                )
+                Spacer(GlanceModifier.width(4.dp))
+                Text(
+                    if (track.isPlaying) "NOW PLAYING" else "PAUSED",
+                    style = style(9, accent, FontWeight.Bold),
+                    maxLines = 1,
+                )
+            }
+            Spacer(GlanceModifier.height(3.dp))
+            Text(track.title, style = style(12, palette.ink, FontWeight.Bold), maxLines = 1)
+            if (!track.artist.isNullOrBlank()) {
+                Text(track.artist, style = style(10, palette.soft), maxLines = 1)
+            }
+        }
+        if (track.isControllable) {
+            Spacer(GlanceModifier.height(7.dp))
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val playPauseAction = actionRunCallback<MediaControlAction>(
+                    actionParametersOf(MEDIA_CMD_KEY to NowPlayingListener.CMD_PLAY_PAUSE),
+                )
+                val stopAction = actionRunCallback<MediaControlAction>(
+                    actionParametersOf(MEDIA_CMD_KEY to NowPlayingListener.CMD_STOP),
+                )
+
+                val playPauseMod = if (primaryBtnBmp != null) {
+                    GlanceModifier
+                        .defaultWeight()
+                        .height(27.dp)
+                        .background(ImageProvider(primaryBtnBmp), ContentScale.FillBounds)
+                        .padding(bottom = 2.dp)
+                        .clickable(playPauseAction)
+                } else {
+                    GlanceModifier
+                        .defaultWeight()
+                        .height(25.dp)
+                        .cornerRadius(12.dp)
+                        .background(accent.copy(alpha = if (lightBg) 0.22f else 0.26f))
+                        .clickable(playPauseAction)
+                }
+                Row(
+                    modifier = playPauseMod,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(
+                        provider = ImageProvider(if (track.isPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play),
+                        contentDescription = if (track.isPlaying) "Pause" else "Play",
+                        colorFilter = ColorFilter.tint(ColorProvider(palette.ink)),
+                        modifier = GlanceModifier.size(13.dp),
+                    )
+                    Spacer(GlanceModifier.width(3.dp))
+                    Text(
+                        if (track.isPlaying) "Pause" else "Play",
+                        style = style(10, palette.ink, FontWeight.Bold),
+                        maxLines = 1,
+                    )
+                }
+
+                Spacer(GlanceModifier.width(6.dp))
+
+                val stopMod = if (stopBtnBmp != null) {
+                    GlanceModifier
+                        .defaultWeight()
+                        .height(27.dp)
+                        .background(ImageProvider(stopBtnBmp), ContentScale.FillBounds)
+                        .padding(bottom = 2.dp)
+                        .clickable(stopAction)
+                } else {
+                    GlanceModifier
+                        .defaultWeight()
+                        .height(25.dp)
+                        .cornerRadius(12.dp)
+                        .background(palette.ink.copy(alpha = if (lightBg) 0.10f else 0.13f))
+                        .clickable(stopAction)
+                }
+                Row(
+                    modifier = stopMod,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_media_stop),
+                        contentDescription = "Stop",
+                        colorFilter = ColorFilter.tint(ColorProvider(palette.soft)),
+                        modifier = GlanceModifier.size(12.dp),
+                    )
+                    Spacer(GlanceModifier.width(3.dp))
+                    Text("Stop", style = style(10, palette.soft, FontWeight.Bold), maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
 /**
- * Renders the "N busy days ahead" / sky line normally, or when Pixel Now Playing hears a song,
+ * Renders the "N busy days ahead" / sky line normally, or when audio is playing,
  * alternates between a raised/tinted Now Playing bubble (15 s) and [altText] (5 s) via a native
  * @RemoteView ViewFlipper with zero background wakeups.
  */
@@ -1601,14 +1792,14 @@ private fun BusyOrNowPlayingSlot(
                 accentArgb = palette.accent.toArgb(),
                 lightSurface = lightBg,
                 widthDp = estWidthDp,
-                heightDp = 24f,
+                heightDp = 20f,
             )
         } else {
             GlassBackdrop.renderFlatPill(
                 accentArgb = palette.accent.toArgb(),
                 lightSurface = lightBg,
                 widthDp = estWidthDp,
-                heightDp = 22f,
+                heightDp = 19f,
             )
         }
     }

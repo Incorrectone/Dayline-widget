@@ -36,23 +36,51 @@ jobs:
       - name: Prepare APK artifact
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/DayBrief-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Dayline-debug.apk
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DayBrief-debug-apk
-          path: dist/DayBrief-debug.apk
+          name: Dayline-debug-apk
+          path: dist/Dayline-debug.apk
           retention-days: 30
 
-      - name: Publish GitHub Release on tag push
+      - name: Update automated rolling 'latest' GitHub Release
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          COMMIT_MSG="$(git log -1 --pretty=%s)"
+          NOTES="Automated build from \`${SHORT_SHA}\`: ${COMMIT_MSG}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -fa latest -m "Latest automated build (${SHORT_SHA})"
+          git push origin refs/tags/latest --force
+
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest dist/Dayline-debug.apk --clobber
+            gh release edit latest --title "Dayline Latest (${SHORT_SHA})" --notes "${NOTES}"
+          else
+            gh release create latest dist/Dayline-debug.apk \
+              --title "Dayline Latest (${SHORT_SHA})" \
+              --prerelease \
+              --notes "${NOTES}"
+          fi
+
+      - name: Publish versioned GitHub Release on v* tag push
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          cp dist/DayBrief-debug.apk "dist/DayBrief-${TAG}-debug.apk"
-          gh release create "${TAG}" \
-            "dist/DayBrief-${TAG}-debug.apk" \
-            --title "Day Brief ${TAG}" \
-            --generate-notes
+          cp dist/Dayline-debug.apk "dist/Dayline-${TAG}-debug.apk"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "dist/Dayline-${TAG}-debug.apk" --clobber
+          else
+            gh release create "${TAG}" \
+              "dist/Dayline-${TAG}-debug.apk" \
+              --title "Dayline ${TAG}" \
+              --generate-notes
+          fi

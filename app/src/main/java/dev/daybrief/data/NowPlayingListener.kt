@@ -4,15 +4,18 @@ import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import android.view.KeyEvent
 import androidx.core.app.NotificationManagerCompat
 import dev.daybrief.ui.MainActivity
 import dev.daybrief.widget.DayBriefWidget
@@ -25,8 +28,8 @@ import java.lang.ref.WeakReference
 
 /**
  * Tracks currently playing audio from two privacy-scoped sources:
- * 1. Active MediaSessions (YouTube, Spotify, YouTube Music, podcasts, etc. while STATE_PLAYING)
- *    via Android's official MediaSessionManager API.
+ * 1. Active MediaSessions (YouTube, Spotify, YouTube Music, podcasts, etc.) via Android's official
+ *    MediaSessionManager API, including play/pause/stop transport controls for Large widgets.
  * 2. Pixel's on-device "Now Playing" ambient song recognition notifications
  *    (Android System Intelligence: com.google.android.as / com.google.intelligence.sense).
  * Notifications from all other apps are ignored immediately without inspecting their contents.
@@ -37,6 +40,8 @@ class NowPlayingListener : NotificationListenerService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var sessionManager: MediaSessionManager? = null
     private val trackedControllers = mutableMapOf<MediaController, MediaController.Callback>()
+    @Volatile
+    private var stoppedKey: String? = null
 
     private val sessionsChangedListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
         rebindControllers(controllers.orEmpty())
@@ -116,34 +121,56 @@ class NowPlayingListener : NotificationListenerService() {
     }
 
     internal fun syncAll() {
-        val mediaTrack = currentPlayingMedia()
+        val mediaTrack = currentMediaTrack()
         val track = mediaTrack ?: currentAmbientTrack()
-        Log.d(TAG, "Sync Now Playing -> ${track?.title ?: "(none)"} [${track?.sourcePackage ?: "ambient"}]")
+        Log.d(TAG, "Sync Now Playing -> ${track?.title ?: "(none)"} [playing=${track?.isPlaying}, pkg=${track?.sourcePackage ?: "ambient"}]")
         applyTrack(track)
     }
 
-    private fun currentPlayingMedia(): NowPlaying? {
+    private fun extractControllerTrack(controller: MediaController, isPlaying: Boolean): NowPlaying? {
+        val meta = controller.metadata ?: return null
+        val title = meta.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return null
+        val artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST)?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        return NowPlaying(
+            title = title,
+            artist = artist,
+            detectedAt = System.currentTimeMillis(),
+            sourcePackage = controller.packageName,
+            isPlaying = isPlaying,
+        )
+    }
+
+    private fun trackKey(track: NowPlaying): String =
+        "${track.sourcePackage.orEmpty()}|${track.title}"
+
+    private fun currentMediaTrack(): NowPlaying? {
+        // 1. Prefer actively playing / buffering sessions (clears any previous Stop dismissal).
         for (controller in trackedControllers.keys) {
             val state = controller.playbackState?.state ?: continue
-            if (state != PlaybackState.STATE_PLAYING && state != PlaybackState.STATE_BUFFERING) continue
-            val meta = controller.metadata ?: continue
-            val title = meta.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?: continue
-            val artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST)?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?: meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.trim()
-                ?.takeIf { it.isNotEmpty() }
-            return NowPlaying(
-                title = title,
-                artist = artist,
-                detectedAt = System.currentTimeMillis(),
-                sourcePackage = controller.packageName,
-            )
+            if (state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING) {
+                val track = extractControllerTrack(controller, isPlaying = true) ?: continue
+                stoppedKey = null
+                return track
+            }
+        }
+        // 2. Otherwise surface a paused session (unless explicitly dismissed via Stop) so Large
+        //    widgets keep Play/Stop controls available to resume or dismiss.
+        for (controller in trackedControllers.keys) {
+            val state = controller.playbackState?.state ?: continue
+            if (state == PlaybackState.STATE_PAUSED) {
+                val track = extractControllerTrack(controller, isPlaying = false) ?: continue
+                if (stoppedKey == trackKey(track)) continue
+                return track
+            }
         }
         return null
     }
@@ -168,8 +195,63 @@ class NowPlayingListener : NotificationListenerService() {
         }
     }
 
+    internal suspend fun handleCommand(context: Context, command: String) {
+        val currentSnap = SnapshotStore.load(context).nowPlaying
+        val targetPkg = currentSnap?.sourcePackage
+        val controllers = trackedControllers.keys.toList()
+        val controller = controllers.firstOrNull { targetPkg != null && it.packageName == targetPkg }
+            ?: controllers.firstOrNull {
+                val st = it.playbackState?.state
+                st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_PAUSED || st == PlaybackState.STATE_BUFFERING
+            }
+            ?: controllers.firstOrNull()
+
+        when (command) {
+            CMD_PLAY_PAUSE -> {
+                if (controller != null) {
+                    val state = controller.playbackState?.state
+                    val isNowPlaying = state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING
+                    if (isNowPlaying) {
+                        runCatching { controller.transportControls.pause() }
+                        currentSnap?.let {
+                            SnapshotStore.updateNowPlaying(context, it.copy(isPlaying = false, detectedAt = System.currentTimeMillis()))
+                            DayBriefWidget.refreshAll(context)
+                        }
+                    } else {
+                        stoppedKey = null
+                        runCatching { controller.transportControls.play() }
+                        currentSnap?.let {
+                            SnapshotStore.updateNowPlaying(context, it.copy(isPlaying = true, detectedAt = System.currentTimeMillis()))
+                            DayBriefWidget.refreshAll(context)
+                        }
+                    }
+                } else {
+                    dispatchFallbackMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                }
+            }
+
+            CMD_STOP -> {
+                if (currentSnap != null) {
+                    stoppedKey = trackKey(currentSnap)
+                }
+                if (controller != null) {
+                    runCatching { controller.transportControls.stop() }
+                    runCatching { controller.transportControls.pause() }
+                } else {
+                    dispatchFallbackMediaKey(context, KeyEvent.KEYCODE_MEDIA_STOP)
+                }
+                if (SnapshotStore.updateNowPlaying(context, null)) {
+                    DayBriefWidget.refreshAll(context)
+                }
+            }
+        }
+    }
+
     companion object {
         private const val TAG = "DayBriefNP"
+        const val CMD_PLAY_PAUSE = "play_pause"
+        const val CMD_STOP = "stop"
+
         @Volatile
         private var instance: WeakReference<NowPlayingListener>? = null
 
@@ -210,6 +292,33 @@ class NowPlayingListener : NotificationListenerService() {
         /** Triggers an immediate re-check of active media and Pixel Now Playing if connected. */
         fun requestSync() {
             instance?.get()?.syncAll()
+        }
+
+        /** Dispatches Play/Pause or Stop from the Large widget's Now Playing media controls. */
+        suspend fun dispatchMediaCommand(context: Context, command: String) {
+            val svc = instance?.get()
+            if (svc != null) {
+                svc.handleCommand(context, command)
+                return
+            }
+            when (command) {
+                CMD_PLAY_PAUSE -> dispatchFallbackMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                CMD_STOP -> {
+                    dispatchFallbackMediaKey(context, KeyEvent.KEYCODE_MEDIA_STOP)
+                    if (SnapshotStore.updateNowPlaying(context, null)) {
+                        DayBriefWidget.refreshAll(context)
+                    }
+                }
+            }
+        }
+
+        private fun dispatchFallbackMediaKey(context: Context, keyCode: Int) {
+            val audio = context.getSystemService(AudioManager::class.java) ?: return
+            val now = SystemClock.uptimeMillis()
+            runCatching {
+                audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+                audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+            }
         }
 
         fun tapIntent(context: Context, track: NowPlaying): Intent {
@@ -269,6 +378,7 @@ class NowPlayingListener : NotificationListenerService() {
                 artist = artist,
                 detectedAt = sbn.postTime.takeIf { it > 0L } ?: System.currentTimeMillis(),
                 sourcePackage = null,
+                isPlaying = true,
             )
         }
     }

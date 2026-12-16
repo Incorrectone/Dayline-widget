@@ -1,14 +1,24 @@
-# Day Brief
+<p align="center">
+  <img src="docs/images/dayline-logo.png" alt="Dayline logo" width="128" />
+</p>
 
-[![Build APK](https://github.com/Incorrectone/Dayline-widget/actions/workflows/build-apk.yml/badge.svg)](https://github.com/Incorrectone/Dayline-widget/actions/workflows/build-apk.yml)
-![Android 12+](https://img.shields.io/badge/Android-12%2B%20(API%2031%E2%80%9335)-3DDC84?logo=android&logoColor=white)
-![Jetpack Glance](https://img.shields.io/badge/Jetpack%20Glance-1.1.1-4285F4)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?logo=kotlin&logoColor=white)
-
-A clean, privacy-first Android home-screen widget built with **Jetpack Glance** and **Material 3 Expressive**. Your day at a glance: date leaf, live weather, US AQI, wind bearing, **UT1 − UTC**, a 30-day calendar dot matrix with birthday & flight icons, **Now Playing** alternating pill, on-device **Gemini Nano** brief, and flight status cards—in five responsive widget sizes.
+<h1 align="center">Dayline</h1>
 
 <p align="center">
-  <img src="docs/images/hero-glossy-glass.png" alt="Day Brief Glossy Glass widgets: Wide Thin, Wide Medium, and Tall" width="100%" />
+  <a href="https://github.com/Incorrectone/Dayline-widget/actions/workflows/build-apk.yml"><img src="https://github.com/Incorrectone/Dayline-widget/actions/workflows/build-apk.yml/badge.svg" alt="Build APK" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Android-12%2B%20(API%2031%E2%80%9335)-3DDC84?logo=android&logoColor=white" alt="Android 12+" />
+  <img src="https://img.shields.io/badge/Jetpack%20Glance-1.1.1-4285F4" alt="Jetpack Glance" />
+  <img src="https://img.shields.io/badge/Kotlin-2.1-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin" />
+</p>
+
+<p align="center">
+  A clean, privacy-first Android home-screen widget built with <strong>Jetpack Glance</strong> and <strong>Material 3 Expressive</strong>.<br />
+  Date leaf, live weather, US AQI, wind bearing, <strong>UT1 − UTC</strong>, 30-day calendar dot matrix, <strong>Now Playing</strong> alternating pill, on-device <strong>Gemini Nano</strong> brief, and live flight cards—in five responsive sizes.
+</p>
+
+<p align="center">
+  <img src="docs/images/hero-glossy-glass.png" alt="Dayline Glossy Glass widgets: Wide Thin, Wide Medium, and Tall" width="100%" />
 </p>
 
 ---
@@ -17,7 +27,7 @@ A clean, privacy-first Android home-screen widget built with **Jetpack Glance** 
 
 - **Glossy Glass & Material You styling** — Choose between **Transparent**, **Solid color** (4 live Android Material You tones or custom HSV/Hex), **Classic tinted glass**, and **Glossy Glass** with curved specular bevels and outward-projected 3D glass beads, event tiles, flight cards, and status pills.
 - **30-day dot matrix** — Hollow ring for today, Material You accented busy days, optional **cake** icons for personal birthdays (holiday calendars excluded automatically), and **plane** icons for detected flights.
-- **Now Playing alternating bubble** — Shows currently playing media (`MediaSessionManager` — YouTube, Spotify, YouTube Music, podcasts) and Pixel's on-device ambient **Now Playing** recognition, alternating cleanly with your busy-day count (**15 s** song bubble / **5 s** busy count) using a zero-wakeup native Android `ViewFlipper`.
+- **Now Playing alternating bubble & media card** — Shows currently playing media (`MediaSessionManager` — YouTube, Spotify, YouTube Music, podcasts) and Pixel's on-device ambient **Now Playing** recognition. On compact widgets, it alternates cleanly with your busy-day count (**15 s** song bubble / **5 s** busy count) using a zero-wakeup native `ViewFlipper`; on the **Large (`4×3+`)** dashboard, it gets its own dedicated card with **Play/Pause** and **Stop** controls.
 - **On-device Gemini Nano summaries** — Uses ML Kit's on-device GenAI Prompt API (when supported by AICore, e.g. Pixel 9/10) with an automatic offline range-summary fallback.
 - **Weather, US AQI & Wind** — Powered by [Open-Meteo](https://open-meteo.com/) with zero API key required: temperature (`°C`, `°F`, or `K`), daily high/low, color-coded US AQI, and wind speed (`km/h` / `mph`) with 8-point compass bearing.
 - **UT1 − UTC Earth-rotation offset** — Linearly interpolated daily from USNO IERS `finals2000A.daily`.
@@ -29,26 +39,26 @@ A clean, privacy-first Android home-screen widget built with **Jetpack Glance** 
 ## Styles & Layouts
 
 <p align="center">
-  <img src="docs/images/styles-and-layouts.png" alt="Day Brief background styles: Solid Material You, Frosted Light Glossy Glass, Classic Tinted Glass, Tiny 2x1, and Dots Off" width="100%" />
+  <img src="docs/images/styles-and-layouts.png" alt="Dayline background styles: Solid Material You, Frosted Light Glossy Glass, Classic Tinted Glass, Tiny 2x1, and Dots Off" width="100%" />
 </p>
 
 <p align="center">
-  <img src="docs/images/large-dashboard.png" alt="Day Brief Large 4x3+ Dashboard in Glossy Glass" width="68%" />
+  <img src="docs/images/large-dashboard.png" alt="Dayline Large 4x3+ Dashboard in Glossy Glass" width="68%" />
 </p>
 
 ---
 
 ## Download & Install
 
-### Option 1: Prebuilt APK from GitHub Actions / Releases
-1. Open the [**Actions → Build APK**](https://github.com/Incorrectone/Dayline-widget/actions/workflows/build-apk.yml) tab (or [**Releases**](https://github.com/Incorrectone/Dayline-widget/releases) for tagged builds) and download **`DayBrief-debug.apk`**.
+### Option 1: Prebuilt APK from GitHub Releases (Automated)
+1. Open [**Releases**](https://github.com/Incorrectone/Dayline-widget/releases) (automatically updated on every push to `master` under **`latest`**, plus versioned `v*` releases) and download **`Dayline-debug.apk`**.
 2. Install the APK on your Android 12+ phone.
-3. Open **Day Brief**, grant **Calendar access** (and optionally **Notification access** for the Now Playing bubble).
+3. Open **Dayline**, grant **Calendar access** (and optionally **Notification access** for the Now Playing bubble).
    > **Note on Android 13–16 sideloaded APKs:** If Android grays out **Notification access** as a *"Restricted setting"*, open **App info → ⋮ (top right) → Allow restricted settings**, then return to enable Notification access.
-4. Long-press your home screen → **Widgets** → **Day Brief** → drag and resize to your preferred layout.
+4. Long-press your home screen → **Widgets** → **Dayline** → drag and resize to your preferred layout.
 
 ### Option 2: Build locally in Android Studio
-1. Clone this repository and open the `DayBrief` folder in **Android Studio**.
+1. Clone this repository and open the project folder in **Android Studio**.
 2. Sync Gradle (Gradle `8.11.1`, AGP `8.7.3`, JDK `17` or `21`, Android SDK `35`).
 3. Run on a connected device or emulator (`:app:assembleDebug`).
 
@@ -102,3 +112,15 @@ app/src/main/java/dev/daybrief/
 - Gmail & airline notification parsing for zero-API delay/gate updates (`play` & `fdroid` flavours)
 - Optional BYOK cloud AI summary fallbacks (Gemini API, Claude, OpenAI)
 - Additional context cards
+
+---
+
+## Acknowledgments
+
+Built with AI assistance from **Claude** and **Gemini** coding agents.
+
+---
+
+## License
+
+This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.

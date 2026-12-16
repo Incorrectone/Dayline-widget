@@ -45,7 +45,10 @@ data class NowPlaying(
     val artist: String? = null,
     val detectedAt: Long = 0L,
     val sourcePackage: String? = null,
+    val isPlaying: Boolean = true,
 ) {
+    val isControllable: Boolean get() = !sourcePackage.isNullOrBlank()
+
     fun displayText(includeArtist: Boolean = true): String =
         if (includeArtist && !artist.isNullOrBlank()) "$title · $artist" else title
 }
@@ -83,7 +86,8 @@ object SnapshotStore {
         val current = load(context)
         if (current.nowPlaying?.title == track?.title &&
             current.nowPlaying?.artist == track?.artist &&
-            current.nowPlaying?.sourcePackage == track?.sourcePackage
+            current.nowPlaying?.sourcePackage == track?.sourcePackage &&
+            current.nowPlaying?.isPlaying == track?.isPlaying
         ) {
             if (track == null) return false
             // Refresh timestamp quietly without triggering an unnecessary redraw if track is unchanged.
@@ -151,6 +155,7 @@ object SnapshotStore {
                 JSONObject()
                     .put("t", np.title)
                     .put("at", np.detectedAt)
+                    .put("play", np.isPlaying)
                     .apply {
                         np.artist?.let { put("a", it) }
                         np.sourcePackage?.let { put("pkg", it) }
@@ -214,6 +219,7 @@ object SnapshotStore {
                 artist = np.optString("a").trim().takeIf { it.isNotEmpty() },
                 detectedAt = np.optLong("at", 0L),
                 sourcePackage = np.optString("pkg").trim().takeIf { it.isNotEmpty() },
+                isPlaying = np.optBoolean("play", true),
             )
         }
         return Snapshot(j.optLong("at"), w, j.optLong("weatherAt"), ut1, events, aiOutlook, aiKey, flightStatus, nowPlaying)
