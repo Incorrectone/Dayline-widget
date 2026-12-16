@@ -177,8 +177,9 @@ private fun Content(snap: Snapshot, st: Settings) {
         LayoutMode.TALL, LayoutMode.SMALL -> if (size.width < 190.dp) 12.dp else 14.dp
     }
     val vertical = when (mode) {
-        LayoutMode.WIDE_THIN -> if (size.height < 140.dp) 10.dp else 14.dp
-        LayoutMode.WIDE_MEDIUM, LayoutMode.LARGE -> 16.dp
+        LayoutMode.WIDE_THIN -> if (size.height < 140.dp) 8.dp else 12.dp
+        LayoutMode.WIDE_MEDIUM -> if (size.height < 215.dp) 12.dp else 15.dp
+        LayoutMode.LARGE -> if (size.height < 340.dp) 13.dp else 16.dp
         LayoutMode.TALL -> if (size.height < 270.dp) 12.dp else 14.dp
         LayoutMode.SMALL -> if (size.height < 130.dp) 10.dp else 13.dp
     }
@@ -265,13 +266,13 @@ private fun WideMediumLayout(
         Column(GlanceModifier.width(leftW).fillMaxHeight()) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Leaf(today, palette)
-                    Spacer(GlanceModifier.width(10.dp))
+                    Leaf(today, palette, compactWidth = true)
+                    Spacer(GlanceModifier.width(9.dp))
                     Column {
-                        Text(DateTimeFormatter.ofPattern("EEE", locale).format(today), style = style(15, palette.ink, FontWeight.Bold), maxLines = 1)
+                        Text(DateTimeFormatter.ofPattern("EEE", locale).format(today), style = style(14, palette.ink, FontWeight.Bold), maxLines = 1)
                         if (st.showWeather && w != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Image(ImageProvider(skyIcon(w)), contentDescription = skyWord(w.code), modifier = GlanceModifier.size(16.dp))
+                                Image(ImageProvider(skyIcon(w)), contentDescription = skyWord(w.code), modifier = GlanceModifier.size(15.dp))
                                 Spacer(GlanceModifier.width(4.dp))
                                 Text(degrees(w.tempC, st.tempUnit), style = style(15, palette.ink, FontWeight.Bold), maxLines = 1)
                             }
@@ -280,7 +281,7 @@ private fun WideMediumLayout(
                 }
                 if (st.showWeather && w != null) {
                     val cond = if (w.hiC != null && w.loC != null) skyWord(w.code) + " · " + hiLo(w.hiC, w.loC, st.tempUnit) else skyWord(w.code)
-                    Text(cond, style = style(11, palette.soft), maxLines = 1, modifier = GlanceModifier.padding(top = 6.dp))
+                    Text(cond, style = style(11, palette.soft), maxLines = 1, modifier = GlanceModifier.padding(top = 4.dp))
                 }
                 if (hasAqiOrWind(w, st)) {
                     AqiWindRow(
@@ -289,7 +290,7 @@ private fun WideMediumLayout(
                         palette = palette,
                         fontSize = 11,
                         compactWind = false,
-                        modifier = GlanceModifier.padding(top = if (st.showWeather && w != null) 1.dp else 6.dp),
+                        modifier = GlanceModifier.padding(top = if (st.showWeather && w != null) 1.dp else 4.dp),
                     )
                 }
                 if (st.showWeather && w != null && st.placeName.isNotBlank()) {
@@ -298,14 +299,14 @@ private fun WideMediumLayout(
             }
             val nowPlaying = activeNowPlaying(snap, st, now)
             if ((st.showDots && busy != null) || nowPlaying != null) {
-                Column(GlanceModifier.padding(top = 8.dp)) {
+                Column(GlanceModifier.padding(top = 5.dp)) {
                     BusyOrNowPlayingSlot(
                         nowPlaying = nowPlaying,
                         altText = if (st.showDots && busy != null) busyWords(busy.size) else null,
                         altFontSize = 13,
                         palette = palette,
                         maxWidthDp = leftW.value,
-                        modifier = GlanceModifier.fillMaxWidth().padding(bottom = 4.dp),
+                        modifier = GlanceModifier.fillMaxWidth().padding(bottom = 3.dp),
                     )
                     if (st.showDots && busy != null) {
                         Dots(
@@ -364,6 +365,8 @@ private fun LargeLayout(
     val locale = Locale.getDefault()
     val w = snap.weather
     val busy = view.busyDays
+    val nowPlaying = activeNowPlaying(snap, st, now, includePaused = true)
+    val outlookOnRight = view.flight != null || nowPlaying != null
 
     Row(GlanceModifier.fillMaxSize()) {
         // Grouped into sub-columns (<= 6 direct children) so Glance never drops items past child #10.
@@ -420,33 +423,53 @@ private fun LargeLayout(
                     )
                 }
             }
-            view.outlook?.let { o ->
-                Text(o, style = style(12, palette.soft), maxLines = 4, modifier = GlanceModifier.padding(top = 10.dp))
-            }
-            view.flight?.let { f ->
-                Box(GlanceModifier.fillMaxWidth().padding(top = 10.dp)) {
-                    FlightCard(
-                        e = f,
-                        live = view.flightStatus,
-                        palette = palette,
-                        narrow = leftW < 185.dp,
-                        modifier = GlanceModifier.fillMaxWidth(),
-                    )
+            val hasLeftCards = (!outlookOnRight && view.outlook != null) || view.flight != null || nowPlaying != null
+            if (hasLeftCards) {
+                LazyColumn(GlanceModifier.defaultWeight().fillMaxWidth().padding(top = 8.dp)) {
+                    view.flight?.let { f ->
+                        item(itemId = -11L) {
+                            Box(GlanceModifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                                FlightCard(
+                                    e = f,
+                                    live = view.flightStatus,
+                                    palette = palette,
+                                    narrow = leftW < 185.dp,
+                                    modifier = GlanceModifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                    if (nowPlaying != null) {
+                        item(itemId = -12L) {
+                            Box(GlanceModifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                                NowPlayingCard(
+                                    track = nowPlaying,
+                                    palette = palette,
+                                    modifier = GlanceModifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                    if (!outlookOnRight) {
+                        view.outlook?.let { o ->
+                            item(itemId = -10L) {
+                                Text(o, style = style(12, palette.soft), maxLines = 4, modifier = GlanceModifier.padding(bottom = 8.dp))
+                            }
+                        }
+                    }
                 }
+            } else {
+                Spacer(GlanceModifier.defaultWeight())
             }
-            val nowPlaying = activeNowPlaying(snap, st, now, includePaused = true)
-            if (nowPlaying != null) {
-                Box(GlanceModifier.fillMaxWidth().padding(top = 10.dp)) {
-                    NowPlayingCard(
-                        track = nowPlaying,
-                        palette = palette,
-                        modifier = GlanceModifier.fillMaxWidth(),
-                    )
-                }
-            }
-            Spacer(GlanceModifier.defaultWeight())
             val ut1 = if (st.showUt1) Ut1Source.at(snap.ut1, now) else null
-            if (ut1 != null) Text("UT1 − UTC: " + signed(ut1, 3) + " s", style = style(10, palette.soft), maxLines = 1)
+            if (ut1 != null) {
+                Text(
+                    "UT1 − UTC: " + signed(ut1, 3) + " s",
+                    style = style(10, palette.soft),
+                    maxLines = 1,
+                    modifier = GlanceModifier.padding(top = 4.dp),
+                )
+            }
         }
         Spacer(GlanceModifier.width(14.dp))
         BriefColumn(
@@ -455,8 +478,8 @@ private fun LargeLayout(
             palette = palette,
             compact = false,
             cardHeight = 96.dp,
-            includeFlight = false,    // displayed on the left side under the summary
-            includeOutlook = false,   // displayed on the left side under the dots
+            includeFlight = false,              // displayed on the left side with top priority
+            includeOutlook = outlookOnRight,    // moves to right column when flight or Now Playing uses left space
             badgeIcons = true,
             narrowFlight = false,
             modifier = GlanceModifier.defaultWeight().fillMaxHeight(),

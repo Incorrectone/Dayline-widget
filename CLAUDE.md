@@ -61,8 +61,8 @@ Responsive across five size classes via `LocalSize.current` (`24 dp` outer corne
   - Left column (`42%`): Leaf + weekday/temp, sky/high-low, `AQI · wind`, place name, `13 sp` busy/Now Playing slot, `3×10` dots, `UT1 − UTC:` footer.
   - Right column: Scrollable `LazyColumn` with `FlightCard`, outlook, headline, and agenda rows with `28–33 dp` rounded calendar icon tiles.
 - **Large (`w >= 300 dp`, `h >= 270 dp` — 4×3+ dashboard)**:
-  - Left column (`44%`, grouped into sub-columns under Glance's 10-child cap): Leaf + full weekday, temp, sky/high-low, `AQI · wind`, place name, `13 sp` busy line + `3×10` dots, AI/outlook summary, `FlightCard`, dedicated `NowPlayingCard` (with Play/Pause and Stop `MediaControlAction` buttons for active/paused media sessions), and `UT1 − UTC:` footer.
-  - Right column: Full-height scrollable schedule (`headline` + icon-badged event rows).
+  - Left column (`44%`, grouped into sub-columns under Glance's 10-child cap): Leaf + full weekday, temp, sky/high-low, `AQI · wind`, place name, `13 sp` busy line + `3×10` dots, weighted scrollable `LazyColumn` prioritizing `FlightCard` first then dedicated `NowPlayingCard` (with Play/Pause and Stop `MediaControlAction` buttons), and permanently pinned `UT1 − UTC:` footer.
+  - Right column: Full-height scrollable schedule (`outlook` moves to the top of the right column whenever a flight or Now Playing card uses the left space; otherwise stays on the left under the dots) + `headline` + icon-badged event rows.
 - **Tall (`w < 300 dp`, `h >= 220 dp`)**:
   - Static header: Leaf + temp/weekday (with `AQI / wind` top-right when `innerW >= 165 dp`, or on its own compact line below the header when narrow), `13 sp` busy/Now Playing slot, `2×15` or `3×10` dots, and `UT1 − UTC:` above the scrollable `LazyColumn`.
 - **Small (`w < 300 dp`, `h < 220 dp`)**:
