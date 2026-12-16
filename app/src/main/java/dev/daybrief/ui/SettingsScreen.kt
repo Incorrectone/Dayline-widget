@@ -1,0 +1,1140 @@
+package dev.daybrief.ui
+
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.daybrief.R
+import dev.daybrief.data.Background
+import dev.daybrief.data.CalendarSource
+import dev.daybrief.data.GlassStyle
+import dev.daybrief.data.Settings
+import dev.daybrief.data.SettingsStore
+import dev.daybrief.data.SnapshotStore
+import dev.daybrief.data.SummaryLength
+import dev.daybrief.data.TempUnit
+import dev.daybrief.widget.GlassBackdrop
+import dev.daybrief.work.RefreshWorker
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private val OuterRadius = 24.dp
+private val InnerRadius = 4.dp
+
+@Composable
+fun DayBriefTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val colorScheme = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    MaterialTheme(colorScheme = colorScheme, content = content)
+}
+
+@Composable
+fun SettingsScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val settings by SettingsStore.flow(context).collectAsStateWithLifecycle(initialValue = Settings())
+    var hasCalendar by remember { mutableStateOf(CalendarSource.hasPermission(context)) }
+    var lastSyncedAt by remember { mutableLongStateOf(SnapshotStore.load(context).at) }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasCalendar = CalendarSource.hasPermission(context)
+        lastSyncedAt = SnapshotStore.load(context).at
+    }
+
+    val askCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasCalendar = granted
+        if (granted) {
+            RefreshWorker.runNow(context)
+            scope.launch { snackbarHostState.showSnackbar("Calendar connected · refreshing widget") }
+        }
+    }
+
+    fun updateSettings(change: (Settings) -> Settings) {
+        scope.launch {
+            val updated = SettingsStore.update(context, change)
+            RefreshWorker.schedule(context, updated.refreshHours)
+            RefreshWorker.runNow(context)
+        }
+    }
+
+    SettingsContent(
+        settings = settings,
+        hasCalendar = hasCalendar,
+        lastSyncedAt = lastSyncedAt,
+        snackbarHostState = snackbarHostState,
+        onRequestCalendar = { askCalendar.launch(Manifest.permission.READ_CALENDAR) },
+        onRefreshNow = {
+            RefreshWorker.runNow(context)
+            lastSyncedAt = System.currentTimeMillis()
+            scope.launch { snackbarHostState.showSnackbar("Refreshing widget…") }
+        },
+        onUpdate = ::updateSettings,
+    )
+}
+
+private enum class ActiveDialog {
+    BACKGROUND,
+    SOLID_THEME_TONE,
+    SOLID_COLOR,
+    GLASS_STYLE,
+    GLASS_COLOR,
+    TEMP_UNIT,
+    SUMMARY,
+    REFRESH,
+    LOCATION,
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsContent(
+    settings: Settings,
+    hasCalendar: Boolean,
+    lastSyncedAt: Long,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    onRequestCalendar: () -> Unit,
+    onRefreshNow: () -> Unit,
+    onUpdate: ((Settings) -> Settings) -> Unit,
+) {
+    val context = LocalContext.current
+    val isDark = isSystemInDarkTheme()
+    val screenBackground = if (isDark) {
+        MaterialTheme.colorScheme.surface
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    val itemBackground = if (isDark) {
+        MaterialTheme.colorScheme.surfaceContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    }
+
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    var activeDialog by remember { mutableStateOf<ActiveDialog?>(null) }
+    var liveGlassAmount by remember { mutableFloatStateOf(settings.glassAmount) }
+    LaunchedEffect(settings.glassAmount) { liveGlassAmount = settings.glassAmount }
+
+    Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = screenBackground,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            LargeTopAppBar(
+                title = { Text("Day Brief") },
+                actions = {
+                    IconButton(onClick = onRefreshNow) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh widget",
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.largeTopAppBarColors(
+                    containerColor = screenBackground,
+                    scrolledContainerColor = if (isDark) {
+                        MaterialTheme.colorScheme.surfaceContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                ),
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { innerPadding ->
+        val layoutDirection = LocalLayoutDirection.current
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = innerPadding.calculateStartPadding(layoutDirection) + 16.dp,
+                end = innerPadding.calculateEndPadding(layoutDirection) + 16.dp,
+                top = innerPadding.calculateTopPadding() + 4.dp,
+                bottom = innerPadding.calculateBottomPadding() + 28.dp,
+            ),
+        ) {
+            if (!hasCalendar) {
+                item(key = "calendar_banner") {
+                    CalendarAccessBanner(onGrant = onRequestCalendar)
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+
+            item(key = "sec_background") {
+                SectionHeader("Background")
+                if (settings.background != Background.TRANSPARENT) {
+                    BackgroundPreviewCard(
+                        settings = settings,
+                        liveGlassAmount = liveGlassAmount,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+                SettingsGroup(itemBackground = itemBackground) {
+                    item { shape, containerColor ->
+                        ValueRow(
+                            icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
+                            title = "Widget background",
+                            subtitle = backgroundSummary(settings, liveGlassAmount),
+                            shape = shape,
+                            containerColor = containerColor,
+                            onClick = { activeDialog = ActiveDialog.BACKGROUND },
+                        )
+                    }
+
+                    if (settings.background == Background.BLACK) {
+                        item { shape, containerColor ->
+                            SwitchRow(
+                                icon = SettingIcon.Drawable(R.drawable.ic_setting_glass),
+                                title = "Use Android theme",
+                                subtitle = "Match your wallpaper Material You color",
+                                checked = settings.solidUseTheme,
+                                shape = shape,
+                                containerColor = containerColor,
+                                onCheckedChange = { v -> onUpdate { it.copy(solidUseTheme = v) } },
+                            )
+                        }
+                        if (settings.solidUseTheme) {
+                            item { shape, containerColor ->
+                                val themeColor = GlassBackdrop.resolveThemeColor(context, settings.solidThemeTone)
+                                ColorRow(
+                                    icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
+                                    title = "Theme tone",
+                                    subtitle = "${settings.solidThemeTone.label} · ${settings.solidThemeTone.description}",
+                                    swatch = themeColor,
+                                    shape = shape,
+                                    containerColor = containerColor,
+                                    onClick = { activeDialog = ActiveDialog.SOLID_THEME_TONE },
+                                )
+                            }
+                        } else {
+                            item { shape, containerColor ->
+                                ColorRow(
+                                    icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
+                                    title = "Background color",
+                                    subtitle = presetNameOrHex(settings.solidColor, SOLID_COLOR_PRESETS),
+                                    swatch = Color(settings.solidColor or 0xFF000000.toInt()),
+                                    shape = shape,
+                                    containerColor = containerColor,
+                                    onClick = { activeDialog = ActiveDialog.SOLID_COLOR },
+                                )
+                            }
+                        }
+                    }
+
+                    if (settings.background == Background.GLASS) {
+                        item { shape, containerColor ->
+                            ValueRow(
+                                icon = SettingIcon.Drawable(R.drawable.ic_setting_glass),
+                                title = "Glass type",
+                                subtitle = "${settings.glassStyle.label} · ${settings.glassStyle.description}",
+                                shape = shape,
+                                containerColor = containerColor,
+                                onClick = { activeDialog = ActiveDialog.GLASS_STYLE },
+                            )
+                        }
+                        item { shape, containerColor ->
+                            ColorRow(
+                                icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
+                                title = "Glass color",
+                                subtitle = presetNameOrHex(settings.glassColor, GLASS_COLOR_PRESETS),
+                                swatch = Color(settings.glassColor or 0xFF000000.toInt()),
+                                shape = shape,
+                                containerColor = containerColor,
+                                onClick = { activeDialog = ActiveDialog.GLASS_COLOR },
+                            )
+                        }
+                        item { shape, containerColor ->
+                            SliderRow(
+                                icon = SettingIcon.Drawable(R.drawable.ic_setting_opacity),
+                                title = "Glass amount",
+                                valueLabel = "${(liveGlassAmount * 100).roundToInt()}%",
+                                value = liveGlassAmount,
+                                valueRange = 0.15f..0.90f,
+                                shape = shape,
+                                containerColor = containerColor,
+                                onValueChange = { liveGlassAmount = it },
+                                onValueChangeFinished = {
+                                    val committed = liveGlassAmount
+                                    onUpdate { it.copy(glassAmount = committed) }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "sec_display") {
+                SectionHeader("Display")
+                SettingsGroup(itemBackground = itemBackground) {
+                    item { shape, containerColor ->
+                        SwitchRow(
+                            icon = SettingIcon.Drawable(R.drawable.ic_setting_weather),
+                            title = "Weather",
+                            subtitle = "Current temperature and sky icon",
+                            checked = settings.showWeather,
+                            shape = shape,
+                            containerColor = containerColor,
+                            onCheckedChange = { v -> onUpdate { it.copy(showWeather = v) } },
+                        )
+                    }
+                    item { shape, containerColor ->
+                        ValueRow(
+                            icon = SettingIcon.Drawable(R.drawable.ic_setting_thermostat),
+                            title = "Temperature unit",
+                            subtitle = "${settings.tempUnit.label} (${settings.tempUnit.symbol})",
+                            enabled = settings.showWeather,
+                            shape = shape,
+                            containerColor = containerColor,
+                            onClick = { activeDialog = ActiveDialog.TEMP_UNIT },
+                        )
+                    }
+                    item { shape, containerColor ->
+                        SwitchRow(
+                            icon = SettingIcon.Drawable(R.drawable.ic_setting_dots),
+                            title = "30-day dot grid",
+                            subtitle = "Busy-day dots and count ahead",
+                            checked = settings.showDots,
+                            shape = shape,
+                            containerColor = containerColor,
+                            onCheckedChange = { v -> onUpdate { it.copy(showDots = v) } },
+                        )
+                    }
+                    item { shape, containerColor ->
+                        SwitchRow(
+                            icon = SettingIcon.Drawable(R.drawable.ic_setting_ut1),
+                            title = "UT1 − UTC offset",
+                            subtitle = "Earth rotation offset from IERS",
+                            checked = settings.showUt1,
+                            shape = shape,
+                            containerColor = containerColor,
+                            onCheckedChange = { v -> onUpdate { it.copy(showUt1 = v) } },
+                        )
+                    }
+                }
+            }
+
+            item(key = "sec_brief") {
+                SectionHeader("Brief & sync")
+                SettingsGroup(itemBackground = itemBackground) {
+                    item { shape, containerColor ->
+                        ValueRow(
+                            icon = SettingIcon.Drawable(R.drawable.ic_setting_summary),
+                            title = "Summary length",
+                            subtitle = summaryDescription(settings.summary),
+                            shape = shape,
+                            containerColor = containerColor,
+                            onClick = { activeDialog = ActiveDialog.SUMMARY },
+                        )
+                    }
+                    item { shape, containerColor ->
+                        ValueRow(
+                            icon = SettingIcon.Drawable(R.drawable.ic_setting_schedule),
+                            title = "Refresh interval",
+                            subtitle = refreshDescription(settings.refreshHours),
+                            shape = shape,
+                            containerColor = containerColor,
+                            onClick = { activeDialog = ActiveDialog.REFRESH },
+                        )
+                    }
+                    item { shape, containerColor ->
+                        SwitchRow(
+                            icon = SettingIcon.Drawable(R.drawable.ic_setting_flight),
+                            title = "Flight context card",
+                            subtitle = "Takes over within 3 hours of departure",
+                            checked = settings.contextCards,
+                            shape = shape,
+                            containerColor = containerColor,
+                            onCheckedChange = { v -> onUpdate { it.copy(contextCards = v) } },
+                        )
+                    }
+                }
+            }
+
+            item(key = "sec_interactions") {
+                SectionHeader("Interactions")
+                SettingsGroup(itemBackground = itemBackground) {
+                    item { shape, containerColor ->
+                        SwitchRow(
+                            icon = SettingIcon.Vector(Icons.Rounded.DateRange),
+                            title = "Tap events to open",
+                            subtitle = "Open calendar event details from the brief",
+                            checked = settings.tapRows,
+                            shape = shape,
+                            containerColor = containerColor,
+                            onCheckedChange = { v -> onUpdate { it.copy(tapRows = v) } },
+                        )
+                    }
+                    item { shape, containerColor ->
+                        SwitchRow(
+                            icon = SettingIcon.Drawable(R.drawable.ic_setting_touch),
+                            title = "Tap dots to open day",
+                            subtitle = "Small targets; off by default to prevent mistaps",
+                            checked = settings.tapDots,
+                            enabled = settings.showDots,
+                            shape = shape,
+                            containerColor = containerColor,
+                            onCheckedChange = { v -> onUpdate { it.copy(tapDots = v) } },
+                        )
+                    }
+                }
+            }
+
+            item(key = "sec_location") {
+                SectionHeader("Weather location")
+                SettingsGroup(itemBackground = itemBackground) {
+                    item { shape, containerColor ->
+                        val coords = String.format(Locale.US, "%.2f, %.2f", settings.lat, settings.lon)
+                        ValueRow(
+                            icon = SettingIcon.Vector(Icons.Rounded.LocationOn),
+                            title = settings.placeName.ifBlank { "Custom location" },
+                            subtitle = coords,
+                            shape = shape,
+                            containerColor = containerColor,
+                            onClick = { activeDialog = ActiveDialog.LOCATION },
+                        )
+                    }
+                }
+            }
+
+            item(key = "footer") {
+                SettingsFooter(lastSyncedAt = lastSyncedAt)
+            }
+        }
+    }
+
+    when (activeDialog) {
+        ActiveDialog.BACKGROUND -> SingleChoiceDialog(
+            title = "Widget background",
+            options = Background.entries,
+            selected = settings.background,
+            label = { it.label },
+            description = {
+                when (it) {
+                    Background.TRANSPARENT -> "Blends directly with your wallpaper"
+                    Background.BLACK -> "Android Material You theme or custom color"
+                    Background.GLASS -> "Classic frosted tint or glossy Liquid Glass"
+                }
+            },
+            onSelect = { picked ->
+                onUpdate { it.copy(background = picked) }
+                activeDialog = null
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        ActiveDialog.SOLID_THEME_TONE -> ThemeToneDialog(
+            selected = settings.solidThemeTone,
+            onSelect = { picked ->
+                onUpdate { it.copy(solidThemeTone = picked) }
+                activeDialog = null
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        ActiveDialog.SOLID_COLOR -> ColorPickerDialog(
+            title = "Background color",
+            initialArgb = settings.solidColor,
+            presets = SOLID_COLOR_PRESETS,
+            onConfirm = { picked ->
+                onUpdate { it.copy(solidColor = picked) }
+                activeDialog = null
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        ActiveDialog.GLASS_STYLE -> SingleChoiceDialog(
+            title = "Glass type",
+            options = GlassStyle.entries,
+            selected = settings.glassStyle,
+            label = { it.label },
+            description = { it.description },
+            onSelect = { picked ->
+                onUpdate { it.copy(glassStyle = picked) }
+                activeDialog = null
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        ActiveDialog.GLASS_COLOR -> ColorPickerDialog(
+            title = "Glass color",
+            initialArgb = settings.glassColor,
+            presets = GLASS_COLOR_PRESETS,
+            onConfirm = { picked ->
+                onUpdate { it.copy(glassColor = picked) }
+                activeDialog = null
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        ActiveDialog.TEMP_UNIT -> SingleChoiceDialog(
+            title = "Temperature unit",
+            options = TempUnit.entries,
+            selected = settings.tempUnit,
+            label = { "${it.label} (${it.symbol})" },
+            description = {
+                when (it) {
+                    TempUnit.CELSIUS -> "Metric standard"
+                    TempUnit.FAHRENHEIT -> "US customary"
+                    TempUnit.KELVIN -> "Absolute thermodynamic scale"
+                }
+            },
+            onSelect = { picked ->
+                onUpdate { it.copy(tempUnit = picked) }
+                activeDialog = null
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        ActiveDialog.SUMMARY -> SingleChoiceDialog(
+            title = "Summary length",
+            options = SummaryLength.entries,
+            selected = settings.summary,
+            label = { it.label },
+            description = { summaryOptionHint(it) },
+            onSelect = { picked ->
+                onUpdate { it.copy(summary = picked) }
+                activeDialog = null
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        ActiveDialog.REFRESH -> SingleChoiceDialog(
+            title = "Refresh interval",
+            options = listOf(1, 3, 6, 24),
+            selected = settings.refreshHours,
+            label = { refreshDescription(it) },
+            description = { null },
+            onSelect = { picked ->
+                onUpdate { it.copy(refreshHours = picked) }
+                activeDialog = null
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        ActiveDialog.LOCATION -> LocationDialog(
+            settings = settings,
+            onSave = { name, lat, lon ->
+                onUpdate { it.copy(placeName = name, lat = lat, lon = lon) }
+                activeDialog = null
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        null -> Unit
+    }
+}
+
+private sealed interface SettingIcon {
+    data class Vector(val imageVector: ImageVector) : SettingIcon
+    data class Drawable(@param:DrawableRes val resId: Int) : SettingIcon
+}
+
+private class SettingsGroupScope {
+    val entries = mutableListOf<@Composable (Shape, Color) -> Unit>()
+    fun item(content: @Composable (Shape, Color) -> Unit) {
+        entries += content
+    }
+}
+
+@Composable
+private fun SettingsGroup(
+    itemBackground: Color,
+    content: SettingsGroupScope.() -> Unit,
+) {
+    val scope = SettingsGroupScope().apply(content)
+    val count = scope.entries.size
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        scope.entries.forEachIndexed { index, entry ->
+            val shape = when {
+                count == 1 -> RoundedCornerShape(OuterRadius)
+                index == 0 -> RoundedCornerShape(
+                    topStart = OuterRadius,
+                    topEnd = OuterRadius,
+                    bottomStart = InnerRadius,
+                    bottomEnd = InnerRadius,
+                )
+                index == (count - 1) -> RoundedCornerShape(
+                    topStart = InnerRadius,
+                    topEnd = InnerRadius,
+                    bottomStart = OuterRadius,
+                    bottomEnd = OuterRadius,
+                )
+                else -> RoundedCornerShape(InnerRadius)
+            }
+            entry(shape, itemBackground)
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun SettingLeadingIcon(icon: SettingIcon, tint: Color) {
+    when (icon) {
+        is SettingIcon.Vector -> Icon(
+            imageVector = icon.imageVector,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(24.dp),
+        )
+        is SettingIcon.Drawable -> Icon(
+            painter = painterResource(icon.resId),
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(24.dp),
+        )
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    icon: SettingIcon,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    shape: Shape,
+    containerColor: Color,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val contentAlpha = if (enabled) 1f else 0.4f
+    Surface(
+        shape = shape,
+        color = containerColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .alpha(contentAlpha),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SettingLeadingIcon(icon, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = checked,
+                onCheckedChange = null,
+                enabled = enabled,
+                thumbContent = if (checked) {
+                    {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(SwitchDefaults.IconSize),
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ValueRow(
+    icon: SettingIcon,
+    title: String,
+    subtitle: String,
+    shape: Shape,
+    containerColor: Color,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val contentAlpha = if (enabled) 1f else 0.4f
+    Surface(
+        shape = shape,
+        color = containerColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .alpha(contentAlpha),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SettingLeadingIcon(icon, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColorRow(
+    icon: SettingIcon,
+    title: String,
+    subtitle: String,
+    swatch: Color,
+    shape: Shape,
+    containerColor: Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = shape,
+        color = containerColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SettingLeadingIcon(icon, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            ColorSwatchCircle(swatch)
+        }
+    }
+}
+
+@Composable
+private fun SliderRow(
+    icon: SettingIcon,
+    title: String,
+    valueLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    shape: Shape,
+    containerColor: Color,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+) {
+    Surface(
+        shape = shape,
+        color = containerColor,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box(Modifier.padding(top = 2.dp)) {
+                SettingLeadingIcon(icon, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = valueLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                Slider(
+                    value = value,
+                    onValueChange = onValueChange,
+                    onValueChangeFinished = onValueChangeFinished,
+                    valueRange = valueRange,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarAccessBanner(onGrant: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(OuterRadius),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.DateRange,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = "Calendar access needed",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Allow read-only calendar access so the widget can show upcoming events and your 30-day dot grid.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Spacer(Modifier.height(14.dp))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                Button(onClick = onGrant) {
+                    Text("Allow access")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsFooter(lastSyncedAt: Long) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Info,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+        val syncText = if (lastSyncedAt > 0L) {
+            val formatted = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+                .withZone(ZoneId.systemDefault())
+                .format(Instant.ofEpochMilli(lastSyncedAt))
+            "Last refreshed at $formatted. Opening this screen or tapping refresh updates the widget immediately."
+        } else {
+            "Opening this screen or tapping refresh updates the widget immediately."
+        }
+        Text(
+            text = syncText,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = "Coming next: Gmail sync and on-device AI summaries (Gemini Nano or your own API key).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun <T> SingleChoiceDialog(
+    title: String,
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    description: (T) -> String?,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                options.forEach { option ->
+                    val isSelected = option == selected
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(option) },
+                            )
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = isSelected, onClick = null)
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = label(option),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            description(option)?.let { hint ->
+                                Text(
+                                    text = hint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
+private fun LocationDialog(
+    settings: Settings,
+    onSave: (String, Double, Double) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember(settings.placeName) { mutableStateOf(settings.placeName) }
+    var latText by remember(settings.lat) { mutableStateOf(settings.lat.toString()) }
+    var lonText by remember(settings.lon) { mutableStateOf(settings.lon.toString()) }
+
+    val lat = latText.trim().toDoubleOrNull()?.takeIf { it in -90.0..90.0 }
+    val lon = lonText.trim().toDoubleOrNull()?.takeIf { it in -180.0..180.0 }
+    val canSave = lat != null && lon != null
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Weather location") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Place name") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = latText,
+                        onValueChange = { latText = it },
+                        label = { Text("Latitude") },
+                        singleLine = true,
+                        isError = latText.isNotBlank() && lat == null,
+                        supportingText = if (latText.isNotBlank() && lat == null) {
+                            { Text("−90 to 90") }
+                        } else {
+                            null
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = lonText,
+                        onValueChange = { lonText = it },
+                        label = { Text("Longitude") },
+                        singleLine = true,
+                        isError = lonText.isNotBlank() && lon == null,
+                        supportingText = if (lonText.isNotBlank() && lon == null) {
+                            { Text("−180 to 180") }
+                        } else {
+                            null
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+        confirmButton = {
+            FilledTonalButton(
+                onClick = { if (lat != null && lon != null) onSave(name.trim(), lat, lon) },
+                enabled = canSave,
+            ) {
+                Text("Save")
+            }
+        },
+    )
+}
+
+private fun backgroundSummary(settings: Settings, glassAmount: Float): String = when (settings.background) {
+    Background.TRANSPARENT -> "Transparent"
+    Background.BLACK -> if (settings.solidUseTheme) {
+        "Solid color · Android theme (${settings.solidThemeTone.label})"
+    } else {
+        "Solid color · ${GlassBackdrop.formatHex(settings.solidColor)}"
+    }
+    Background.GLASS -> "Tinted glass · ${settings.glassStyle.label} (${(glassAmount * 100).roundToInt()}%)"
+}
+
+private fun summaryDescription(summary: SummaryLength): String = when (summary) {
+    SummaryLength.OFF -> "Off"
+    SummaryLength.ONE -> "One line · next upcoming item"
+    SummaryLength.COMPACT -> "Compact · up to 3 items"
+    SummaryLength.FULL -> "Full · up to 6 items"
+}
+
+private fun summaryOptionHint(summary: SummaryLength): String = when (summary) {
+    SummaryLength.OFF -> "Hide the outlook paragraph"
+    SummaryLength.ONE -> "Next upcoming item only"
+    SummaryLength.COMPACT -> "Up to 3 upcoming items"
+    SummaryLength.FULL -> "Up to 6 upcoming items"
+}
+
+private fun refreshDescription(hours: Int): String = when (hours) {
+    1 -> "Every hour"
+    24 -> "Daily"
+    else -> "Every $hours hours"
+}
