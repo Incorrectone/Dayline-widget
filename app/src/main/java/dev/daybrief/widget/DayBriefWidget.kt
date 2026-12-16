@@ -202,7 +202,7 @@ private fun Content(snap: Snapshot, st: Settings) {
             when (mode) {
                 LayoutMode.WIDE_THIN -> WideThinLayout(snap, st, view, palette, now, zone, innerW, contentH, size.height < 140.dp)
                 LayoutMode.WIDE_MEDIUM -> WideMediumLayout(snap, st, view, palette, now, zone, innerW)
-                LayoutMode.LARGE -> LargeLayout(snap, st, view, palette, now, zone, innerW)
+                LayoutMode.LARGE -> LargeLayout(snap, st, view, palette, now, zone, innerW, size.height)
                 LayoutMode.TALL -> TallLayout(snap, st, view, palette, now, zone, innerW)
                 LayoutMode.SMALL -> SmallLayout(snap, st, view, palette, now, zone, innerW, size.height)
             }
@@ -359,14 +359,17 @@ private fun LargeLayout(
     now: Long,
     zone: ZoneId,
     innerW: Dp,
+    totalH: Dp,
 ) {
     val leftW = (innerW.value * 0.44f).coerceIn(146f, 216f).dp
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val locale = Locale.getDefault()
     val w = snap.weather
     val busy = view.busyDays
-    val nowPlaying = activeNowPlaying(snap, st, now, includePaused = true)
-    val outlookOnRight = view.flight != null || nowPlaying != null
+    val useDedicatedNowPlayingCard = totalH >= 420.dp
+    val cardNowPlaying = if (useDedicatedNowPlayingCard) activeNowPlaying(snap, st, now, includePaused = true) else null
+    val pillNowPlaying = if (!useDedicatedNowPlayingCard) activeNowPlaying(snap, st, now, includePaused = false) else null
+    val outlookOnRight = view.flight != null || cardNowPlaying != null
 
     Row(GlanceModifier.fillMaxSize()) {
         // Grouped into sub-columns (<= 6 direct children) so Glance never drops items past child #10.
@@ -400,30 +403,34 @@ private fun LargeLayout(
                     Text(st.placeName, style = style(11, palette.soft), maxLines = 1, modifier = GlanceModifier.padding(top = 1.dp))
                 }
             }
-            if (st.showDots && busy != null) {
+            if ((st.showDots && busy != null) || pillNowPlaying != null) {
                 Column(GlanceModifier.padding(top = 10.dp)) {
-                    Text(
-                        busyWords(busy.size),
-                        style = style(13, palette.accent, FontWeight.Bold),
-                        maxLines = 1,
-                        modifier = GlanceModifier.padding(bottom = 4.dp),
-                    )
-                    Dots(
-                        busy = busy,
-                        birthdays = view.birthdayDays,
-                        flights = view.flightDays,
-                        birthdayStyle = st.birthdayStyle,
-                        flightStyle = st.flightMarkerStyle,
-                        today = today,
-                        zone = zone,
-                        tappable = st.tapDots,
-                        room = leftW,
-                        cols = 10,
+                    BusyOrNowPlayingSlot(
+                        nowPlaying = pillNowPlaying,
+                        altText = if (st.showDots && busy != null) busyWords(busy.size) else null,
+                        altFontSize = 13,
                         palette = palette,
+                        maxWidthDp = leftW.value,
+                        modifier = GlanceModifier.fillMaxWidth().padding(bottom = 4.dp),
                     )
+                    if (st.showDots && busy != null) {
+                        Dots(
+                            busy = busy,
+                            birthdays = view.birthdayDays,
+                            flights = view.flightDays,
+                            birthdayStyle = st.birthdayStyle,
+                            flightStyle = st.flightMarkerStyle,
+                            today = today,
+                            zone = zone,
+                            tappable = st.tapDots,
+                            room = leftW,
+                            cols = 10,
+                            palette = palette,
+                        )
+                    }
                 }
             }
-            val hasLeftCards = (!outlookOnRight && view.outlook != null) || view.flight != null || nowPlaying != null
+            val hasLeftCards = (!outlookOnRight && view.outlook != null) || view.flight != null || cardNowPlaying != null
             if (hasLeftCards) {
                 LazyColumn(GlanceModifier.defaultWeight().fillMaxWidth().padding(top = 8.dp)) {
                     view.flight?.let { f ->
@@ -439,11 +446,11 @@ private fun LargeLayout(
                             }
                         }
                     }
-                    if (nowPlaying != null) {
+                    if (cardNowPlaying != null) {
                         item(itemId = -12L) {
                             Box(GlanceModifier.fillMaxWidth().padding(bottom = 4.dp)) {
                                 NowPlayingCard(
-                                    track = nowPlaying,
+                                    track = cardNowPlaying,
                                     palette = palette,
                                     modifier = GlanceModifier.fillMaxWidth(),
                                 )
