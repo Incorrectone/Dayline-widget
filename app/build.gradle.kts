@@ -64,6 +64,10 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        // JVM unit tests: android.util.Log and other framework calls return defaults instead of throwing.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -78,4 +82,7 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.mlkit.genai.prompt)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.org.json)
 }

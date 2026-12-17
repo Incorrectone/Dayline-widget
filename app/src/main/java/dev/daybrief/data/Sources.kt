@@ -97,8 +97,11 @@ object Ut1Source {
      * IERS data centre CSV of the same daily series (`MJD;…;Type;UT1-UTC;…`, `;`-separated). Columns are found
      * by header name, not position: "UT1-UTC" and the "Type" column right before it (the file has several).
      */
-    private suspend fun fetchIersCsv(today: Int): List<Ut1Point> {
-        val lines = httpGet("https://datacenter.iers.org/data/csv/finals2000A.daily.csv").lines()
+    private suspend fun fetchIersCsv(today: Int): List<Ut1Point> =
+        parseIersCsv(httpGet("https://datacenter.iers.org/data/csv/finals2000A.daily.csv"), today)
+
+    internal fun parseIersCsv(text: String, today: Int): List<Ut1Point> {
+        val lines = text.lines()
         val header = lines.firstOrNull()?.split(';')?.map { it.trim() }.orEmpty()
         val mjdCol = header.indexOf("MJD")
         val valueCol = header.indexOf("UT1-UTC")
@@ -122,7 +125,11 @@ object Ut1Source {
     }
 
     private suspend fun fetchUsno(today: Int): List<Ut1Point> =
-        httpGet("https://maia.usno.navy.mil/ser7/finals2000A.daily").lineSequence().mapNotNull { l ->
+        parseUsno(httpGet("https://maia.usno.navy.mil/ser7/finals2000A.daily"), today)
+
+    /** finals2000A.daily fixed columns: MJD 8–15, I/P flag 58, UT1−UTC 59–68; only today −2 … +10 is kept. */
+    internal fun parseUsno(text: String, today: Int): List<Ut1Point> =
+        text.lineSequence().mapNotNull { l ->
             if (l.length < 68) return@mapNotNull null
             val mjd = l.substring(7, 15).trim().toDoubleOrNull()?.toInt() ?: return@mapNotNull null
             val flag = l[57]
@@ -265,7 +272,12 @@ object FlightStatusSource {
     ): LiveFlightStatus? {
         val url = "https://api.aviationstack.com/v1/flights?access_key=${URLEncoder.encode(apiKey, "UTF-8")}" +
             "&flight_iata=${URLEncoder.encode(iata, "UTF-8")}&limit=10"
-        val root = JSONObject(httpGet(url))
+        return parseAviationstack(httpGet(url), iata, flightBeginMs, zone, nowMs)
+    }
+
+    /** Picks the leg matching the calendar flight (date ±1, departure ±12 h, no "landed" before departure). */
+    internal fun parseAviationstack(body: String, iata: String, flightBeginMs: Long, zone: ZoneId, nowMs: Long): LiveFlightStatus? {
+        val root = JSONObject(body)
         root.optJSONObject("error")?.let { err ->
             Log.w(TAG, "Aviationstack API error: ${err.optString("type")} ${err.optString("info")}")
             return null
@@ -332,6 +344,10 @@ object FlightStatusSource {
                 "X-RapidAPI-Host" to "aerodatabox.p.rapidapi.com",
             ),
         )
+        return parseAeroDataBox(body, iata, flightBeginMs, nowMs)
+    }
+
+    internal fun parseAeroDataBox(body: String, iata: String, flightBeginMs: Long, nowMs: Long): LiveFlightStatus? {
         val arrJson = JSONArray(body)
         var bestObj: JSONObject? = null
         var bestDiff = Long.MAX_VALUE
@@ -385,7 +401,11 @@ object FlightStatusSource {
     ): LiveFlightStatus? {
         val url = "https://airlabs.co/api/v9/flight?flight_iata=${URLEncoder.encode(iata, "UTF-8")}" +
             "&api_key=${URLEncoder.encode(apiKey, "UTF-8")}"
-        val root = JSONObject(httpGet(url))
+        return parseAirLabs(httpGet(url), iata, flightBeginMs, nowMs)
+    }
+
+    internal fun parseAirLabs(body: String, iata: String, flightBeginMs: Long, nowMs: Long): LiveFlightStatus? {
+        val root = JSONObject(body)
         val r = root.optJSONObject("response") ?: return null
         val status = normalizeStatus(r.optString("status")) ?: return null
 

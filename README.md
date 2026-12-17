@@ -6,6 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/Incorrectone/Dayline-widget/actions/workflows/build-apk.yml"><img src="https://github.com/Incorrectone/Dayline-widget/actions/workflows/build-apk.yml/badge.svg" alt="Build APK" /></a>
+  <a href="https://github.com/Incorrectone/Dayline-widget/actions/workflows/tests.yml"><img src="https://github.com/Incorrectone/Dayline-widget/actions/workflows/tests.yml/badge.svg" alt="Tests" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white" alt="Android 12+" />
   <img src="https://img.shields.io/badge/Jetpack%20Glance-1.1.1-4285F4" alt="Jetpack Glance" />
@@ -56,7 +57,7 @@ Tap the widget to open your calendar at today. Settings live in the launcher's l
 - Every release is signed with the same key, so updates install over the old version and keep your settings. A build from before the signed releases (`Dayline-debug.apk`) must be uninstalled once first.
 - `Dayline-latest.apk` in the `latest` prerelease is rebuilt on every push to `master` (in Obtainium: turn on **Include prereleases**).
 - **Notification access** (for Now Playing) grayed out as a *"Restricted setting"*? Open **App info → ⋮ → Allow restricted settings**, then turn it on.
-- Build it yourself: open the project in Android Studio (Gradle 8.11.1, JDK 17 or 21, SDK 35) and run `:app:assembleDebug`.
+- Build it yourself: open the project in Android Studio (Gradle 8.11.1, JDK 17 or 21, SDK 35) and run `:app:assembleDebug`; `:app:testDebugUnitTest` runs the unit tests.
 
 </details>
 

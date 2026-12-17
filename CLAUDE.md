@@ -24,6 +24,7 @@ Native Android home-screen widget (Kotlin, Jetpack Glance) branded **Dayline**, 
 - Gradle 8.11.1 is a **local installation** at `C:\gradle\gradle-8.11.1` (Settings > Build Tools > Gradle > Distribution: Local installation). There is no `gradlew` or `gradle-wrapper.jar` locally; GitHub Actions uses `gradle/actions/setup-gradle@v4` with `gradle-version: '8.11.1'`.
 - Gradle JDK: JetBrains Runtime 21 (Java 17 bytecode target). JVM 25 is too new for this Gradle. Android Studio's bundled `jbr` is now JDK 25 (fails with an error that just prints `25.0.x`); CLI builds use the JBR 21 in `%USERPROFILE%\.jdks\jbr-21.0.13.1`:
   `JAVA_HOME=$HOME/.jdks/jbr-21.0.13.1 /c/gradle/gradle-8.11.1/bin/gradle :app:assembleDebug :app:lintVitalRelease`
+- **Unit tests** (JUnit 4, plain JVM, `app/src/test/java/dev/daybrief/data/`): `FlightDetectorTest`, `BriefTest`, `Ut1SourceTest`, `FlightStatusParsingTest`, `AiTextTest` (36 tests). Run `:app:testDebugUnitTest` (same JBR 21 command as below); CI runs them in `.github/workflows/tests.yml` (the README "Tests" badge). `unitTests.isReturnDefaultValues = true` silences `android.util.Log`; `org.json:json` is a test dependency because `android.jar` only has stubs. Network code keeps parsing in testable `internal fun parse…(body, …)` (`Ut1Source.parseUsno` / `parseIersCsv`, `FlightStatusSource.parseAviationstack` / `parseAeroDataBox` / `parseAirLabs`): keep it that way, and add a test with each detector or parser fix.
 - On-device check: `adb install -r app/build/outputs/apk/debug/app-debug.apk` (updates Dayline Debug), then `adb exec-out screencap -p`. The Pixel can appear over USB and/or wireless TLS (the TLS serial changes); pin one with `ANDROID_SERIAL=<serial from adb devices>`. The owner uses the phone during sessions: check which app is in front before scripted taps.
 
 ## Language & location (added 2026-12-18)
@@ -54,6 +55,7 @@ Native Android home-screen widget (Kotlin, Jetpack Glance) branded **Dayline**, 
 | Glance appwidget + material3 | 1.1.1 |
 | ML Kit GenAI Prompt (Gemini Nano) | 1.0.0 |
 | WorkManager | 2.10.0 |
+| JUnit / org.json (tests) | 4.13.2 / 20240303 |
 | DataStore Preferences | 1.1.1 |
 | Compose BOM | 2024.12.01 |
 | core-ktx / activity-compose / lifecycle-runtime-compose | 1.15.0 / 1.9.3 / 2.8.7 |
