@@ -1,0 +1,4 @@
+<resources>
+    <!-- Debug builds install beside the release as "Dayline Debug" (applicationId dayline.widget.debug). -->
+    <string name="app_name" translatable="false">Dayline Debug</string>
+</resources>

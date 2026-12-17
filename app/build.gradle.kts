@@ -42,6 +42,11 @@ android {
     }
 
     buildTypes {
+        // Debug installs beside the release (own ID, "Dayline Debug" label from src/debug/res), so a local test
+        // build never replaces the signed Obtainium install.
+        debug {
+            applicationIdSuffix = ".debug"
+        }
         release {
             // Without a keystore (fork PRs, fresh clones) the release APK is simply left unsigned.
             signingConfig = signingConfigs.findByName("release")

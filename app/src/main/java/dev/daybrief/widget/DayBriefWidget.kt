@@ -959,18 +959,20 @@ private fun NoBriefWideLayout(
         // to that and the UT1/AQI footer runs along the whole bottom; the grid starts right after the date.
         val w = snap.weather
         // Head: "☁ 12°C Fri" over today's range "19° / 11°" (weekday stays put; the busy line swaps with the pill).
-        // Measured on device: 18 sp bold temperature ~9 dp a character, 13 sp text ~7.2 dp, 12 sp ~6.6 dp.
+        // Measured on device: 18 sp bold temperature ~9 dp a character, 13 sp weekday ~5.6 dp, 12 sp range ~5 dp.
         val locale = LocalL10n.current.locale
         val weather = st.showWeather && w != null
         val shortDay = DateTimeFormatter.ofPattern("EEE", locale).format(today)
         val fullDay = DateTimeFormatter.ofPattern("EEEE", locale).format(today)
         val range = if (weather && w!!.hiC != null && w.loC != null) hiLo(w.hiC, w.loC, st.tempUnit) else null
-        val topW = if (weather) 23f + degrees(w!!.tempC, st.tempUnit).length * 9f * fs + 4f + shortDay.length * 7.2f * fs
-        else fullDay.length * 7.2f * fs
-        val rangeW = (range?.length ?: 0) * 6.6f * fs
-        val headW = (46f + 8f + maxOf(topW, rangeW) + 2f).coerceAtMost(innerW.value * 0.5f)
+        val topW = if (weather) 23f + degrees(w!!.tempC, st.tempUnit).length * 9f * fs + 4f + shortDay.length * 5.6f * fs
+        else fullDay.length * 5.6f * fs
+        val rangeW = (range?.length ?: 0) * 5f * fs
+        val leafW = if (contentH < 84.dp) 40f else 46f
+        val headW = (leafW + 8f + maxOf(topW, rangeW) + 2f).coerceAtMost(innerW.value * 0.5f)
         val showEnv = hasAqiOrWind(w, st)
-        val footerH = if (ut1 != null || showEnv) 14f * fs else 0f
+        val flight = view.flight
+        val footerH = if (ut1 != null || showEnv || flight != null) 14f * fs else 0f
         Column(GlanceModifier.fillMaxSize()) {
             Row(GlanceModifier.defaultWeight().fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -997,14 +999,44 @@ private fun NoBriefWideLayout(
                     slotNp = slotNp, cardNp = null, widthDp = innerW - headW.dp - gap,
                     availH = contentH - footerH.dp,
                     modifier = GlanceModifier.defaultWeight(),
+                    flushEnd = true,
                 )
             }
-            if (footerH > 0f) {
+            if (footerH > 0f || flight != null) {
+                // An active flight joins the footer: "✈ LH 455 · ON TIME · Gate G94" between UT1 and AQI/wind.
+                // Too long for the width: drop the wind unit, then UT1 (the gate matters more during a flight),
+                // then the gate. Widths measured on device at 10 sp: regular ~4.8 dp a character, bold ~6 dp.
+                val ut1Text = ut1?.let { "UT1 − UTC: " + signed(it, 3) + " s" }
+                val display = flight?.let { buildFlightDisplay(it, view.flightStatus, palette) }
+                val flightBase = flight?.let { (it.flightNumber ?: tr(R.string.flight)) + " · " + display!!.badgeLabel }
+                val gate = view.flightStatus?.depGate?.let { " · " + tr(R.string.flight_gate, it) }.orEmpty()
+                fun airW(compact: Boolean) = if (!showEnv) 0f else 4.8f * fs *
+                    ((w?.aqi?.let { "AQI $it".length } ?: 0) + (if (w?.windKmh != null && st.showWind) (if (compact) 7 else 13) else 0))
+                fun fits(u: Boolean, g: Boolean, compact: Boolean): Boolean {
+                    val ut1W = if (u && ut1Text != null) ut1Text.length * 4.8f * fs else 0f
+                    val flightW = flightBase?.let { 14f + (it.length + if (g) gate.length else 0) * 6f * fs } ?: 0f
+                    return ut1W + flightW + airW(compact) + 24f <= innerW.value
+                }
+                val compactWind = flight != null && !fits(true, true, false)
+                val showUt1 = ut1Text != null && (flight == null || fits(true, true, true))
+                val showGate = flight != null && fits(showUt1, true, compactWind)
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (ut1 != null) Text("UT1 − UTC: " + signed(ut1, 3) + " s", style = style(10, palette.soft), maxLines = 1)
-                    Spacer(GlanceModifier.defaultWeight())
+                    if (showUt1) Text(ut1Text!!, style = style(10, palette.soft), maxLines = 1)
+                    // Without UT1 the flight starts at the left edge instead of floating mid-row.
+                    if (showUt1 || flight == null) Spacer(GlanceModifier.defaultWeight())
+                    if (flight != null) {
+                        Image(
+                            provider = ImageProvider(R.drawable.ic_plane),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(ColorProvider(display!!.accent)),
+                            modifier = GlanceModifier.size(11.dp),
+                        )
+                        Spacer(GlanceModifier.width(3.dp))
+                        Text(flightBase + (if (showGate) gate else ""), style = style(10, display.accent, FontWeight.Bold), maxLines = 1)
+                        Spacer(GlanceModifier.defaultWeight())
+                    }
                     if (showEnv) {
-                        AqiWindRow(w = w, st = st, palette = palette, fontSize = 10, compactWind = false, boldAqi = false)
+                        AqiWindRow(w = w, st = st, palette = palette, fontSize = 10, compactWind = compactWind, boldAqi = false)
                     }
                 }
             }
@@ -1358,6 +1390,7 @@ private fun DotsPanel(
     widthDp: Dp,
     availH: Dp,
     modifier: GlanceModifier,
+    flushEnd: Boolean = false,   // last dot ends at the panel edge (lines up with the footer text below)
 ) {
     val busy = view.busyDays ?: return
     val fs = LocalContext.current.resources.configuration.fontScale.coerceAtLeast(1f)
@@ -1369,6 +1402,10 @@ private fun DotsPanel(
         w * 3f / 10f <= dotsAvail -> 10 to w
         w * 2f / 15f <= dotsAvail -> 15 to w
         else -> 15 to (dotsAvail * 15f / 2f).coerceAtLeast(60f)
+    }.let { (c, r) ->
+        // Spacious dots sit centred in their cells (0.2 of a cell spare each side): widen the grid by that
+        // margin so the last dot, not its empty cell edge, meets the panel's end. The spare cell edge is clipped.
+        if (flushEnd && r == w) c to w * c / (c - 0.2f) else c to r
     }
 
     Column(modifier, verticalAlignment = Alignment.CenterVertically) {
