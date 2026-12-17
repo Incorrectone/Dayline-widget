@@ -22,17 +22,11 @@ Native Android home-screen widget (Kotlin, Jetpack Glance) branded **Dayline** (
   `JAVA_HOME=$HOME/.jdks/jbr-21.0.13.1 /c/gradle/gradle-8.11.1/bin/gradle :app:assembleDebug :app:lintVitalRelease`
 - On-device check: `adb install -r app/build/outputs/apk/debug/app-debug.apk`, then `adb exec-out screencap -p` (widgets span two home pages). The Pixel can appear twice (USB + wireless TLS); pin one with `ANDROID_SERIAL=<serial from adb devices>`.
 
-## Immediate Pending Task (Next Session)
+## README images & picker previews (done 2026-12-17)
 
-- **Make README showcase renders 100% accurate and push** (`docs/images/hero-glossy-glass.png`, `docs/images/styles-and-layouts.png`, `docs/images/large-dashboard.png`):
-  - The HTML/CSS mockup **sources are not in the repo** (only the PNGs are); rebuild the pages from scratch. The current PNGs have several visual/layout inaccuracies compared to the real Android widget:
-    1. **Remove fake `backdrop-filter: blur(...)`**: Android AppWidgets cannot blur the live wallpaper behind them; the wallpaper must pass through sharp/unblurred behind the translucent glass.
-    2. **Match `GlassBackdrop.kt` optics accurately**: Render the actual curved glass bevel, Gaussian-blurred inner meniscus shadow, corner-peaking `SweepGradient` (`createConicGradient`), subtle prismatic corner tint, unblurred specular ridge, and projected 3D dots/tiles/cards/pills (using exact SVG paths from `app/src/main/res/drawable/ic_*.xml`).
-    3. **Match exact dot counts**: Ensure the number of colored busy/birthday/flight dots matches the `"7 busy days ahead"` text (previously 9 dots were lit for `"7 busy days ahead"`).
-    4. **Remove fictional layouts**: Replace `"Dots Off · Clean Weather"` (a non-existent card in `styles-and-layouts.png`) with an actual app layout, e.g. the real `Wide Thin · Brief Off · Dots off` one-column layout (`WideThinOneColumn`) or `Small (2×2)`. Consider showcasing the Brief `Short` / `Off` modes and the `dotsBeside` grid.
-    5. **Match exact proportions & phone narrow states**: `WideThin` `46%`/`54%` split with compact `19–20 dp` Now Playing pill, `WideMedium` `compactWidth` leaf, and `LargeLayout` phone `narrow = leftW < 185.dp` `FlightCard` (status pill stacked under `✈ LH 455`).
-    6. **Keep dummy data & song**: Keep San Francisco / `LH 455` dummy events (zero personal data) and keep the song **`Sarà Perché Ti Amo`**.
-  - After visually verifying all 3 updated PNGs, commit and push to `origin/master`.
+- All README images (`docs/images/hero-glossy-glass.png`, `styles-and-layouts.png`, `large-dashboard.png`, `brief-modes.png`) and the picker previews (`res/drawable-nodpi/preview_{wide,medium,large}.png`) are **real device screenshots in demo mode** (`widget/DemoMode.kt`): made-up San Francisco / LH 455 / "Sarà Perché Ti Amo" data, settings overridden per shot. Demo mode only works in debuggable builds while `files/demo.properties` exists (create with `adb push` + `run-as … cp`; delete with `run-as dev.daybrief rm files/demo.properties`). Keys are documented in `DemoMode.kt`.
+- Capture flow: push properties → open the app (refresh) → HOME → per page, dump UI, **skip the page unless only the launcher (no `com.android.systemui` shade) is on screen**, crop each `AppWidgetHostView` with content-desc `Dayline`, mask 24 dp (≈63 px) rounded corners, compose with PIL. Never save a screenshot that could show notifications or personal data; always remove the demo file afterwards.
+- Picker: three receivers share `DayBriefWidget` — `DayBriefReceiver` ("Wide", 4×1, name kept so placed widgets survive), `DayBriefMediumReceiver` ("Medium", 4×2), `DayBriefLargeReceiver` ("Large", 4×3), each with its own `xml/day_brief_widget*_info.xml`, label, description and `previewImage`. Lawnchair sizes entries from `minHeight` (+ padding), not `targetCellHeight`: Wide needs `minHeight="40dp"` to list as 4×1.
 
 ## Stack
 
@@ -65,7 +59,8 @@ Versions are pinned in `gradle/libs.versions.toml`. Keep AGP compatible with Gra
 | `data/CloudBrief.kt` | Google AI Studio REST client: `listModels` (filtered, sorted `CloudModel`s), `summarize` (thinking-off first, retry with thinking on + 2048 tokens on 400 or empty reply), `describe` (human error text), `CloudStatus` persisted in `cloud_ai_status` prefs |
 | `data/NowPlayingListener.kt` | `NotificationListenerService` tracking active/paused `MediaSessionManager` playback + Pixel ambient Now Playing (`com.google.android.as` / `com.google.intelligence.sense` allowlist only), plus `dispatchMediaCommand` (Play/Pause/Stop with `AudioManager` fallback and `stoppedKey` dismissal) |
 | `work/RefreshWorker.kt` | CoroutineWorker; keeps last good values (including AQI & fresh Now Playing); runs cached Gemini Nano & optional BYOK flight polling; schedules T−3h / 15 min flight wakeups |
-| `widget/DayBriefReceiver.kt` | GlanceAppWidgetReceiver; `runNow` on first add |
+| `widget/DayBriefReceiver.kt` | `open` GlanceAppWidgetReceiver (`runNow` on first add) + `DayBriefMediumReceiver` / `DayBriefLargeReceiver` picker entries |
+| `widget/DemoMode.kt` | Debug-only screenshot mode: made-up snapshot + settings overrides from `files/demo.properties` |
 | `widget/DayBriefWidget.kt` | Responsive Glance UI (`SizeMode.Exact`: WideThin, WideMedium, Large, Tall, Small); pre-reads `SettingsStore.read` in `provideGlance` to prevent transparent flashes; `BusyOrNowPlayingSlot` (fixed `SLOT_H` slot: text / pill / `ViewFlipper`), `NowPlayingCard` (+ `iconOnly` buttons < 170 dp) + `MediaControlAction`, `ShortBrief`, Brief-Off composables (`NoBriefWideLayout`, `WideThinOneColumn`, `WideThinWeather`, `DetailsPanel`, `DotsPanel`), `TinyHeader`, and subtle scroll cues |
 | `widget/GlassBackdrop.kt` | Material You solid & dot color resolution, luminance-adaptive `WidgetPalette`, `renderGlossyGlass` curved glass backdrop, and outward-projected 3D element renderers (`renderProjectedDot`, `renderProjectedIcon`, `renderProjectedTile`, `renderProjectedCard`, `renderProjectedPill`, `renderFlatPill`) |
 | `ui/MainActivity.kt` | Edge-to-edge host activity (`enableEdgeToEdge()`); `runNow` in `onResume`; also the widget's configure activity (answers `ACTION_APPWIDGET_CONFIGURE` with `RESULT_OK`) |

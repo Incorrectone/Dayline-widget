@@ -26,16 +26,40 @@
             </intent-filter>
         </activity>
 
+        <!-- Three picker entries for the same widget (one per starting size); all resize into every layout.
+             DayBriefReceiver keeps its name so widgets placed before the split keep working. -->
         <receiver
             android:name=".widget.DayBriefReceiver"
             android:exported="true"
-            android:label="@string/app_name">
+            android:label="@string/widget_wide_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/day_brief_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.DayBriefMediumReceiver"
+            android:exported="true"
+            android:label="@string/widget_medium_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/day_brief_widget_medium_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.DayBriefLargeReceiver"
+            android:exported="true"
+            android:label="@string/widget_large_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/day_brief_widget_large_info" />
         </receiver>
 
         <service

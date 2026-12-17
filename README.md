@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/hero-glossy-glass.png" alt="Dayline Glossy Glass widgets: Wide Thin, Wide Medium, and Tall" width="100%" />
+  <img src="docs/images/hero-glossy-glass.png" alt="Dayline in Glossy Glass: Wide 4x1 (Short brief), Medium 4x2 (Scrollable brief), and Large 4x3+ with flight and Now Playing cards" width="100%" />
 </p>
 
 ---
@@ -32,18 +32,24 @@
 - **Weather, US AQI & Wind** — Powered by [Open-Meteo](https://open-meteo.com/) with zero API key required: temperature (`°C`, `°F`, or `K`), daily high/low, color-coded US AQI, and wind speed (`km/h` / `mph`) with 8-point compass bearing.
 - **UT1 − UTC Earth-rotation offset** — Linearly interpolated daily from USNO IERS `finals2000A.daily`.
 - **Smart flight context card** — Automatically detects flights from your calendar (title, location, and description without storing raw notes), wakes up at `T−3h`, and optionally polls **Aviationstack**, **AeroDataBox (RapidAPI)**, or **AirLabs** with your own key stored in hardware-backed Android Keystore (`AES-256-GCM`).
-- **Five responsive layouts** — Automatically adapts to **Wide Thin (`4×1`)**, **Wide Medium (`4×2`)**, **Large Dashboard (`4×3+`)**, **Tall (`2×4` / `3×3`)**, and **Small / Tiny (`2×2` / `2×1`)**.
+- **Five responsive layouts** — Pick **Wide (`4×1`)**, **Medium (`4×2`)** or **Large (`4×3`)** in the widget picker, then resize freely: it adapts to **Wide Thin**, **Wide Medium**, **Large Dashboard (`4×3+`)**, **Tall (`2×4` / `3×3`)**, and **Small / Tiny (`2×2` / `2×1`)**.
+- **Brief modes** — **Scrollable** (default), **Short** (no scrolling: only what fits whole), or **Off** (weather and a large 30-day grid fill the space, with the full Now Playing card where it fits).
+- **Tap & hold** — Tap opens your calendar at today; settings live in the launcher's long-press edit button.
 
 ---
 
 ## Styles & Layouts
 
 <p align="center">
-  <img src="docs/images/styles-and-layouts.png" alt="Dayline background styles: Solid Material You, Frosted Light Glossy Glass, Classic Tinted Glass, Tiny 2x1, and Dots Off" width="100%" />
+  <img src="docs/images/styles-and-layouts.png" alt="Dayline styles and sizes: Solid Material You surface and primary, Classic tinted glass, Glossy Glass with Brief Off, Tall, Small 2x1 and Tiny 2x1" width="100%" />
 </p>
 
 <p align="center">
-  <img src="docs/images/large-dashboard.png" alt="Dayline Large 4x3+ Dashboard in Glossy Glass" width="68%" />
+  <img src="docs/images/brief-modes.png" alt="Brief modes on the Medium widget: Scrollable, Short, and Off with dots on the side" width="100%" />
+</p>
+
+<p align="center">
+  <img src="docs/images/large-dashboard.png" alt="Dayline Large 4x3+ dashboard in Glossy Glass with a flight card and Now Playing controls" width="68%" />
 </p>
 
 ---

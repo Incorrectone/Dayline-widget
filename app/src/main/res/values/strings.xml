@@ -1,5 +1,11 @@
 <resources>
     <string name="app_name">Dayline</string>
     <string name="widget_description">Your day at a glance: date, weather, AQI, UT1 − UTC, the next 30 days, Now Playing and a brief.</string>
+    <string name="widget_wide_label">Wide</string>
+    <string name="widget_wide_description">Slim strip: date, weather, 30-day dots and a short brief. Resizable.</string>
+    <string name="widget_medium_label">Medium</string>
+    <string name="widget_medium_description">Weather, place, 30-day dots and your agenda. Resizable.</string>
+    <string name="widget_large_label">Large</string>
+    <string name="widget_large_description">Full dashboard: weather, dots, flight and Now Playing cards, and your schedule. Resizable.</string>
     <string name="now_playing_listener_label">Dayline · Now Playing</string>
 </resources>

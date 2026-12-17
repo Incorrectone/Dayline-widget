@@ -140,11 +140,14 @@ class DayBriefWidget : GlanceAppWidget() {
 }
 
 @Composable
-private fun Content(snap: Snapshot, st: Settings) {
+private fun Content(realSnap: Snapshot, realSt: Settings) {
     val context = LocalContext.current
     val size = LocalSize.current
     val now = System.currentTimeMillis()
     val zone = ZoneId.systemDefault()
+    // Debug-only screenshot mode (README / picker previews): made-up data and settings overrides.
+    val st = DemoMode.settings(context, realSt)
+    val snap = DemoMode.snapshot(context, st, now, zone) ?: realSnap
     val view = Brief.build(snap, st, now, zone)
     val palette = GlassBackdrop.paletteFor(context, st)
 
