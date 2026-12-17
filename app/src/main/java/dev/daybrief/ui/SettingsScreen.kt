@@ -1786,8 +1786,9 @@ private fun LocationDialog(
     var latText by remember(settings.lat) { mutableStateOf(settings.lat.toString()) }
     var lonText by remember(settings.lon) { mutableStateOf(settings.lon.toString()) }
 
-    val lat = latText.trim().toDoubleOrNull()?.takeIf { it in -90.0..90.0 }
-    val lon = lonText.trim().toDoubleOrNull()?.takeIf { it in -180.0..180.0 }
+    // Decimal keyboards in German and many other locales type a comma ("52,52").
+    val lat = latText.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in -90.0..90.0 }
+    val lon = lonText.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in -180.0..180.0 }
     val canSave = lat != null && lon != null
 
     AlertDialog(

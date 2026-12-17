@@ -22,6 +22,7 @@ data class BriefView(
     val flightDays: Set<Int>,     // day offsets 0..29 containing a detected flight
     val flight: Event?,           // a flight soon: it takes over the right side
     val flightStatus: LiveFlightStatus? = null,
+    val upcomingCount: Int = rows.size,  // all upcoming events; [rows] is capped for the widget's list
 )
 
 data class BriefRow(val id: Long, val title: String, val meta: String, val event: Event)
@@ -98,13 +99,15 @@ object Brief {
     private val TRAILING_DATE = Regex("""\s*[|–—-]\s*\d{1,2}\s+[A-Za-z]{3,9}(?:\s+\d{2,4})?\s*$""")
     private val FILLER_PREFIX = Regex("""^(?:introduction to|intro to|overview of)\s+""", RegexOption.IGNORE_CASE)
     private val ON_THE_HOUR = Regex(""":00(?=\s*[APap][Mm]\b)""")
+    private const val MAX_ROWS = 120
 
     fun dayOf(e: Event, zone: ZoneId): LocalDate =
         Instant.ofEpochMilli(e.begin).atZone(if (e.allDay) ZoneOffset.UTC else zone).toLocalDate()
 
+    // The end is exclusive: an event until exactly midnight doesn't also make the next day busy.
     private fun lastDayOf(e: Event, zone: ZoneId): LocalDate =
         if (e.allDay) Instant.ofEpochMilli(e.end - 1).atZone(ZoneOffset.UTC).toLocalDate()
-        else Instant.ofEpochMilli(e.end).atZone(zone).toLocalDate()
+        else Instant.ofEpochMilli(maxOf(e.begin, e.end - 1)).atZone(zone).toLocalDate()
 
     /**
      * Builds what the widget shows. Dayline's own words (headline connectors, dates) come from [l];
@@ -151,7 +154,8 @@ object Brief {
             else -> {
                 val first = todays.first()
                 val title = trimWords(cleanTitle(first.title), 34)
-                val timed = if (first.allDay) title
+                // Something that started on an earlier day (a multi-day offsite) has no start time today.
+                val timed = if (first.allDay || dayOf(first, zone) < today) title
                 else l.s(R.string.headline_at, title, compactTime(time.format(Instant.ofEpochMilli(first.begin))))
                 val more = todays.size - 1
                 if (more > 0) l.q(R.plurals.headline_more, more, timed, more) else timed
@@ -187,7 +191,8 @@ object Brief {
             }
         }
 
-        val rows = later.map { e ->
+        // Widget lists travel as one RemoteViews with a size limit: cap the rows, keep the true count.
+        val rows = later.take(MAX_ROWS).map { e ->
             val meta = date.format(dayOf(e, zone)) + if (e.allDay) "" else " · " + compactTime(time.format(Instant.ofEpochMilli(e.begin)))
             BriefRow(e.id * 31 + e.begin, e.title, meta, e)
         }
@@ -202,7 +207,7 @@ object Brief {
         } else {
             null
         }
-        return BriefView(headline, outlook, rows, busy, birthdays, flights, flight, liveStatus)
+        return BriefView(headline, outlook, rows, busy, birthdays, flights, flight, liveStatus, later.size)
     }
 
     private fun cleanTitle(raw: String): String =

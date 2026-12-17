@@ -64,6 +64,7 @@ data class Snapshot(
     val aiKey: String? = null,
     val flightStatus: LiveFlightStatus? = null,
     val nowPlaying: NowPlaying? = null,
+    val weatherLoc: String? = null,    // "lat,lon" the weather was fetched for: old weather never shows for a new place
 )
 
 object SnapshotStore {
@@ -76,8 +77,22 @@ object SnapshotStore {
         return runCatching { decode(JSONObject(raw)) }.getOrDefault(Snapshot())
     }
 
+    @Synchronized
     fun save(context: Context, s: Snapshot) {
+        write(context, s)
+    }
+
+    private fun write(context: Context, s: Snapshot) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, encode(s).toString()).apply()
+    }
+
+    /**
+     * Saves a refresh result but keeps the Now Playing track stored now: the listener may have updated it
+     * while the refresh was busy (cloud summaries can take minutes), and that newer track must not be lost.
+     */
+    @Synchronized
+    fun saveRefresh(context: Context, s: Snapshot, keepNowPlaying: (NowPlaying?) -> NowPlaying?) {
+        write(context, s.copy(nowPlaying = keepNowPlaying(load(context).nowPlaying)))
     }
 
     /** Atomically updates only the active Now Playing track without overwriting other snapshot fields. */
@@ -91,10 +106,10 @@ object SnapshotStore {
         ) {
             if (track == null) return false
             // Refresh timestamp quietly without triggering an unnecessary redraw if track is unchanged.
-            save(context, current.copy(nowPlaying = track))
+            write(context, current.copy(nowPlaying = track))
             return false
         }
-        save(context, current.copy(nowPlaying = track))
+        write(context, current.copy(nowPlaying = track))
         return true
     }
 
@@ -129,6 +144,7 @@ object SnapshotStore {
                 }
             })
         }
+        s.weatherLoc?.let { put("wLoc", it) }
         s.aiOutlook?.let { put("ai", it) }
         s.aiKey?.let { put("aiKey", it) }
         s.flightStatus?.let { f ->
@@ -222,6 +238,7 @@ object SnapshotStore {
                 isPlaying = np.optBoolean("play", true),
             )
         }
-        return Snapshot(j.optLong("at"), w, j.optLong("weatherAt"), ut1, events, aiOutlook, aiKey, flightStatus, nowPlaying)
+        val weatherLoc = if (j.has("wLoc")) j.optString("wLoc").takeIf { it.isNotBlank() } else null
+        return Snapshot(j.optLong("at"), w, j.optLong("weatherAt"), ut1, events, aiOutlook, aiKey, flightStatus, nowPlaying, weatherLoc)
     }
 }

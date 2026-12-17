@@ -28,7 +28,14 @@ import dev.daybrief.data.DeviceLocation
 import dev.daybrief.data.Lang
 import dev.daybrief.data.WeatherSource
 import dev.daybrief.widget.DayBriefWidget
+import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import dev.daybrief.data.BriefMode
+import dev.daybrief.data.NowPlayingListener
 import java.util.concurrent.TimeUnit
 
 /** Fetches every source, keeps the last good value of each one that fails, and redraws the widget. */
@@ -42,14 +49,21 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val zone = ZoneId.systemDefault()
         val old = SnapshotStore.load(ctx)
         val forceAi = inputData.getBoolean(KEY_FORCE_AI, false)
+        // Refresh the Now Playing timestamp of a track that is still playing (apps don't always report it).
+        if (st.showNowPlaying) NowPlayingListener.requestSync()
 
+        // Weather and AQI belong to one place: never carry them over to a different location.
+        val weatherLoc = String.format(Locale.US, "%.2f,%.2f", st.weatherLat, st.weatherLon)
+        val oldWeather = old.weather?.takeIf { old.weatherLoc == null || old.weatherLoc == weatherLoc }
         val fetchedWeather = if (st.showWeather || st.showAqi || st.showWind) {
             runCatching { WeatherSource.fetch(st.weatherLat, st.weatherLon, fetchAqi = st.showAqi) }.getOrNull()
         } else {
             null
         }
         val weather = fetchedWeather?.let { w ->
-            if (st.showAqi && w.aqi == null && old.weather?.aqi != null) w.copy(aqi = old.weather.aqi) else w
+            // A failed AQI lookup keeps the last value for a while, not forever.
+            val recentAqi = oldWeather?.aqi?.takeIf { now - old.weatherAt < AQI_CARRY_MS }
+            if (st.showAqi && w.aqi == null && recentAqi != null) w.copy(aqi = recentAqi) else w
         }
         val ut1 = if (st.showUt1) runCatching { Ut1Source.fetch(now) }.getOrNull()?.takeIf { it.isNotEmpty() } else null
         val events = runCatching { CalendarSource.read(ctx, now) }.getOrNull()
@@ -57,7 +71,8 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
         var aiOutlook = old.aiOutlook
         var aiKey = old.aiKey
-        if (st.aiSummary && st.summary != SummaryLength.OFF && finalEvents != null) {
+        // Brief Off shows no outlook anywhere: don't spend on-device time or cloud quota (or send events) for it.
+        if (st.aiSummary && st.summary != SummaryLength.OFF && st.briefMode != BriefMode.OFF && finalEvents != null) {
             val nextKey = AiBrief.inputKey(finalEvents, st.summary, st.showHolidays, now, zone, AiBrief.engineTag(st))
             if (forceAi || old.aiKey != nextKey || old.aiOutlook.isNullOrBlank()) {
                 val aiLocale = Lang.aiLocale(st)
@@ -104,26 +119,29 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             flightStatus = null
         }
 
-        val activeNowPlaying = old.nowPlaying?.takeIf {
-            st.showNowPlaying && (now - it.detectedAt) in 0L..SnapshotStore.NOW_PLAYING_MAX_AGE_MS
-        }
-
-        SnapshotStore.save(
+        // A refresh replaced by a newer one must not save its older results over the newer ones.
+        currentCoroutineContext().ensureActive()
+        SnapshotStore.saveRefresh(
             ctx,
             Snapshot(
                 at = now,
-                weather = weather ?: old.weather,
+                weather = weather ?: oldWeather,
                 weatherAt = if (weather != null) now else old.weatherAt,
                 ut1 = ut1 ?: old.ut1,
                 events = finalEvents,
                 aiOutlook = aiOutlook,
                 aiKey = aiKey,
                 flightStatus = flightStatus,
-                nowPlaying = activeNowPlaying,
+                weatherLoc = if (weather != null || oldWeather != null) weatherLoc else null,
             ),
-        )
-        scheduleFlightWakeup(ctx, if (st.contextCards) finalEvents else null, now)
+        ) { latest ->
+            // The newest track the listener stored (it may have changed during this refresh), if still fresh.
+            latest?.takeIf { st.showNowPlaying && (System.currentTimeMillis() - it.detectedAt) in 0L..SnapshotStore.NOW_PLAYING_MAX_AGE_MS }
+        }
         DayBriefWidget.refreshAll(ctx)
+        // Last: re-enqueueing unique work with REPLACE cancels this run if it is that work itself.
+        scheduleBoundaryWakeup(ctx, finalEvents, now, zone)
+        scheduleFlightWakeup(ctx, if (st.contextCards) finalEvents else null, now)
         return Result.success()
     }
 
@@ -137,6 +155,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 if (it != null) CloudBrief.saveStatus(ctx, CloudStatus(ok = true, message = "", at = now))
             }
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t   // replaced by a newer refresh: not a model failure
             val (message, gone) = CloudBrief.describe(Lang.context(ctx, st).resources, t)
             android.util.Log.w("DayBriefCloud", "Cloud summary failed (${st.cloudModel}): ${t.javaClass.simpleName}: ${t.message}")
             CloudBrief.saveStatus(ctx, CloudStatus(ok = false, message = message, at = now, modelGone = gone))
@@ -151,6 +170,25 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         private const val ONE_DAY_MS = 24 * 3_600_000L
         private const val ACTIVE_TICK_MS = 15 * 60_000L
         private const val FLIGHT_STATUS_TTL_MS = 12 * 60_000L
+        private const val AQI_CARRY_MS = 6 * 3_600_000L
+        private const val BOUNDARY_WORK = "day-boundary"
+
+        /**
+         * Redraws at the next change the periodic refresh (1-24 h) would show late: local midnight (date, weekday,
+         * today's dot) or the end of an event later today (headline, busy line).
+         */
+        private fun scheduleBoundaryWakeup(context: Context, events: List<Event>?, now: Long, zone: ZoneId) {
+            val midnight = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(1)
+                .atStartOfDay(zone).toInstant().toEpochMilli()
+            val nextEnd = events.orEmpty().asSequence()
+                .filter { !it.allDay && it.end > now && it.end < midnight }
+                .minOfOrNull { it.end }
+            val at = minOf(midnight, nextEnd ?: midnight) + 60_000L
+            val request = OneTimeWorkRequestBuilder<RefreshWorker>()
+                .setInitialDelay((at - now).coerceAtLeast(60_000L), TimeUnit.MILLISECONDS)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(BOUNDARY_WORK, ExistingWorkPolicy.REPLACE, request)
+        }
 
         fun schedule(context: Context, hours: Int) {
             val request = PeriodicWorkRequestBuilder<RefreshWorker>(hours.coerceAtLeast(1).toLong(), TimeUnit.HOURS).build()

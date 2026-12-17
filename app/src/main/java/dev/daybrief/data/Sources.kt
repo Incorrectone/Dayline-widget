@@ -144,6 +144,7 @@ object Ut1Source {
 object CalendarSource {
     private val HOLIDAY_CAL = Regex("""\bholidays?\b""", RegexOption.IGNORE_CASE)
     private val BIRTHDAY_CAL = Regex("""\bbirthdays?\b""", RegexOption.IGNORE_CASE)
+    private const val MAX_EVENTS = 250
 
     fun hasPermission(context: Context) =
         context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
@@ -163,15 +164,21 @@ object CalendarSource {
             CalendarContract.Instances.CALENDAR_DISPLAY_NAME,
             CalendarContract.Instances.EVENT_LOCATION,
             CalendarContract.Instances.DESCRIPTION,
+            CalendarContract.Instances.STATUS,
+            CalendarContract.Instances.SELF_ATTENDEE_STATUS,
         )
         val deduped = linkedMapOf<String, Event>()
         context.contentResolver.query(
             builder.build(), projection, "${CalendarContract.Instances.VISIBLE} = 1", null,
             "${CalendarContract.Instances.BEGIN} ASC",
         )?.use { c ->
-            while (c.moveToNext() && deduped.size < 80) {
+            // Enough for a busy 31 days: a low cap filled up early and left the later days' dots empty.
+            while (c.moveToNext() && deduped.size < MAX_EVENTS) {
                 val title = c.getString(1)?.trim().orEmpty()
                 if (title.isEmpty()) continue
+                // Cancelled occurrences and invitations the person declined don't make a day busy.
+                if (!c.isNull(9) && c.getInt(9) == CalendarContract.Events.STATUS_CANCELED) continue
+                if (!c.isNull(10) && c.getInt(10) == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED) continue
                 val begin = c.getLong(2)
                 val end = c.getLong(3)
                 val allDay = c.getInt(4) == 1
@@ -303,8 +310,8 @@ object FlightStatusSource {
             arrIata = cleanStr(arr?.optString("iata")),
             depTerminal = cleanStr(dep?.optString("terminal")),
             depGate = cleanStr(dep?.optString("gate")),
-            depEstTime = extractTime(dep?.optString("estimated").orEmpty().ifBlank { dep?.optString("scheduled") }),
-            arrEstTime = extractTime(arr?.optString("estimated").orEmpty().ifBlank { arr?.optString("scheduled") }),
+            depEstTime = extractTime(cleanStr(dep?.optString("estimated")) ?: dep?.optString("scheduled")),
+            arrEstTime = extractTime(cleanStr(arr?.optString("estimated")) ?: arr?.optString("scheduled")),
             fetchedAt = nowMs,
         )
     }
@@ -332,7 +339,7 @@ object FlightStatusSource {
             val item = arrJson.optJSONObject(i) ?: continue
             val depUtc = item.optJSONObject("departure")?.optJSONObject("scheduledTime")?.optString("utc")
             val depMs = parseIsoUtcMs(depUtc)
-            val diff = if (depMs != null) abs(depMs - flightBeginMs) else 0L
+            val diff = if (depMs != null) abs(depMs - flightBeginMs) else MAX_MATCH_DRIFT_MS
             if (depMs != null && diff > MAX_MATCH_DRIFT_MS) continue
 
             val candidateStatus = normalizeAeroStatus(item.optString("status"))
@@ -359,11 +366,11 @@ object FlightStatusSource {
             depTerminal = cleanStr(dep?.optString("terminal")),
             depGate = cleanStr(dep?.optString("gate")),
             depEstTime = extractTime(
-                dep?.optJSONObject("revisedTime")?.optString("local")
+                cleanStr(dep?.optJSONObject("revisedTime")?.optString("local"))
                     ?: dep?.optJSONObject("scheduledTime")?.optString("local"),
             ),
             arrEstTime = extractTime(
-                arr?.optJSONObject("revisedTime")?.optString("local")
+                cleanStr(arr?.optJSONObject("revisedTime")?.optString("local"))
                     ?: arr?.optJSONObject("scheduledTime")?.optString("local"),
             ),
             fetchedAt = nowMs,
@@ -396,8 +403,8 @@ object FlightStatusSource {
             arrIata = cleanStr(r.optString("arr_iata")),
             depTerminal = cleanStr(r.optString("dep_terminal")),
             depGate = cleanStr(r.optString("dep_gate")),
-            depEstTime = extractTime(r.optString("dep_estimated").ifBlank { r.optString("dep_time") }),
-            arrEstTime = extractTime(r.optString("arr_estimated").ifBlank { r.optString("arr_time") }),
+            depEstTime = extractTime(cleanStr(r.optString("dep_estimated")) ?: r.optString("dep_time")),
+            arrEstTime = extractTime(cleanStr(r.optString("arr_estimated")) ?: r.optString("arr_time")),
             fetchedAt = nowMs,
         )
     }

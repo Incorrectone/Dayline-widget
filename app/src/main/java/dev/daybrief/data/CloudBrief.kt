@@ -83,7 +83,7 @@ object CloudBrief {
         var pageToken: String? = null
         var pages = 0
         do {
-            val url = "$BASE/models?pageSize=1000" + (pageToken?.let { "&pageToken=$it" } ?: "")
+            val url = "$BASE/models?pageSize=1000" + (pageToken?.let { "&pageToken=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
             val j = JSONObject(request("GET", url, apiKey, null))
             val arr = j.optJSONArray("models") ?: JSONArray()
             for (i in 0 until arr.length()) {

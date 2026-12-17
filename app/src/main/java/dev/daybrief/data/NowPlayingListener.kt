@@ -289,9 +289,14 @@ class NowPlayingListener : NotificationListenerService() {
         fun hasPermission(context: Context): Boolean =
             NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
-        /** Triggers an immediate re-check of active media and Pixel Now Playing if connected. */
+        /**
+         * Triggers a re-check of active media and Pixel Now Playing if connected. Runs on the main thread,
+         * where the session callbacks also run, so the tracked controllers are never read mid-rebind.
+         * A re-check also refreshes a still-playing track's timestamp, so long playback isn't treated as stale.
+         */
         fun requestSync() {
-            instance?.get()?.syncAll()
+            val svc = instance?.get() ?: return
+            svc.mainHandler.post { svc.syncAll() }
         }
 
         /** Dispatches Play/Pause or Stop from the Large widget's Now Playing media controls. */

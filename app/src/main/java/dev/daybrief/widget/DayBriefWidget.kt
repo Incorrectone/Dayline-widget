@@ -1875,7 +1875,7 @@ private fun BriefColumn(
         return
     }
     val moreLabel = when {
-        view.rows.isNotEmpty() -> LocalL10n.current.q(R.plurals.upcoming_count, view.rows.size, view.rows.size)
+        view.rows.isNotEmpty() -> LocalL10n.current.q(R.plurals.upcoming_count, view.upcomingCount, view.upcomingCount)
         includeOutlook && view.outlook != null -> tr(R.string.more_below)
         else -> null
     }
