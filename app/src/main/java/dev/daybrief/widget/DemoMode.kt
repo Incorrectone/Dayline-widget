@@ -105,11 +105,11 @@ object DemoMode {
         val halfHour = 30 * 60_000L
         val soon = ((now + 45 * 60_000L) / halfHour + 1) * halfHour
         add("Call with Tokyo team", soon, soon + 45 * 60_000L)
+        // Both variants cover today + tomorrow, so the busy count is identical with or without the flight card.
         if (flightSoon) {
-            val dep = now + 100 * 60_000L
-            add("Flight LH 455 SFO → FRA", dep, dep + 11 * 3_600_000L, flightNo = "LH 455")
+            add("Flight LH 455 SFO → FRA", now + 100 * 60_000L, at(1, 10), flightNo = "LH 455")
         } else {
-            add("Flight LH 455 SFO → FRA", at(3, 15, 40), at(4, 3, 0), flightNo = "LH 455")
+            add("Flight LH 455 SFO → FRA", at(1, 8), at(1, 19), flightNo = "LH 455")
         }
         add("Dentist", at(2, 10), at(2, 11))
         listOf(5L, 6L, 7L).forEachIndexed { i, d -> add("Berlin offsite - Day ${i + 1}", at(d, 9), at(d, 17)) }

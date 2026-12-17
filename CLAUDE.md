@@ -129,7 +129,7 @@ Responsive across five size classes via `LocalSize.current` (`24 dp` outer corne
 
 - Weather & Wind: Open-Meteo (`temperature_2m`, `weather_code`, `is_day`, `wind_speed_10m`, `wind_direction_10m`, daily `max`/`min`, `timezone=auto`).
 - Air Quality: Open-Meteo Air Quality (`us_aqi`, `timezone=auto`, free, no key).
-- UT1 − UTC: USNO IERS `finals2000A.daily` (MJD cols 8–15, flag col 58, value cols 59–68; today −2..+10 linearly interpolated).
+- UT1 − UTC: USNO IERS `finals2000A.daily` (MJD cols 8–15, flag col 58, value cols 59–68; today −2..+10 linearly interpolated). Fallback when USNO is down: IERS data centre `datacenter.iers.org/data/csv/finals2000A.daily.csv` (same series; `;`-separated, column 14 `final`/`prediction`, column 15 UT1−UTC). IERS has no plain `.daily` file (404).
 - Calendar: `CalendarContract.Instances` (`VISIBLE = 1`, next 31 days, `READ_CALENDAR`), deduplicated across synced accounts, tagging holiday/birthday calendars and flights.
 - Now Playing: Android `MediaSessionManager` (`STATE_PLAYING` / `STATE_BUFFERING` / `STATE_PAUSED`) + Pixel Android System Intelligence (`com.google.android.as` / `com.google.intelligence.sense`).
 - Brief summaries (optional BYOK cloud): Google AI Studio `generativelanguage.googleapis.com/v1beta` `models` (list) and `models/{id}:generateContent`, only when `aiEngine` is `AUTO`/`CLOUD`, regenerated only when the event fingerprint, engine or model changes.

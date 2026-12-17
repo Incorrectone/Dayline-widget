@@ -86,9 +86,27 @@ object WeatherSource {
 object Ut1Source {
     const val MJD_UNIX = 40587
 
+    /** USNO's finals2000A.daily first; if USNO is down (it has had long outages), the IERS copy of the same data. */
     suspend fun fetch(nowMs: Long): List<Ut1Point> {
         val today = (nowMs / 86_400_000L).toInt() + MJD_UNIX
-        return httpGet("https://maia.usno.navy.mil/ser7/finals2000A.daily").lineSequence().mapNotNull { l ->
+        return runCatching { fetchUsno(today) }.getOrNull()?.takeIf { it.isNotEmpty() }
+            ?: fetchIersCsv(today)
+    }
+
+    /** IERS data centre CSV of the same daily series: `MJD;…;Type;UT1-UTC;…` (column 14 type, 15 value). */
+    private suspend fun fetchIersCsv(today: Int): List<Ut1Point> =
+        httpGet("https://datacenter.iers.org/data/csv/finals2000A.daily.csv").lineSequence().drop(1).mapNotNull { l ->
+            val c = l.split(';')
+            if (c.size < 15) return@mapNotNull null
+            val mjd = c[0].trim().toDoubleOrNull()?.toInt() ?: return@mapNotNull null
+            val type = c[13].trim()
+            val v = c[14].trim().toDoubleOrNull() ?: return@mapNotNull null
+            if ((type != "final" && type != "prediction") || kotlin.math.abs(v) >= 1 || mjd < today - 2 || mjd > today + 10) null
+            else Ut1Point(mjd, v)
+        }.toList()
+
+    private suspend fun fetchUsno(today: Int): List<Ut1Point> =
+        httpGet("https://maia.usno.navy.mil/ser7/finals2000A.daily").lineSequence().mapNotNull { l ->
             if (l.length < 68) return@mapNotNull null
             val mjd = l.substring(7, 15).trim().toDoubleOrNull()?.toInt() ?: return@mapNotNull null
             val flag = l[57]
@@ -96,7 +114,6 @@ object Ut1Source {
             if ((flag != 'I' && flag != 'P') || kotlin.math.abs(v) >= 1 || mjd < today - 2 || mjd > today + 10) null
             else Ut1Point(mjd, v)
         }.toList()
-    }
 
     /** The value at a moment, eased between the daily values (not across a leap second's jump). */
     fun at(points: List<Ut1Point>, nowMs: Long): Double? {

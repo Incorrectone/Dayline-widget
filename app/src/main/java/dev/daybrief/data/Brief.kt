@@ -146,7 +146,7 @@ object Brief {
                 val first = todays.first()
                 val title = cleanTitle(first.title)
                 val at = if (first.allDay) "" else " at " + compactTime(time.format(Instant.ofEpochMilli(first.begin)))
-                val extra = if (todays.size > 1) "; +${todays.size - 1}" else ""
+                val extra = if (todays.size > 1) " and ${todays.size - 1} more" else ""
                 trimWords(title, 34) + at + extra
             }
         }

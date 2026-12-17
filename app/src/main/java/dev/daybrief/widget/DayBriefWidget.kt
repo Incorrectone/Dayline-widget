@@ -325,7 +325,7 @@ private fun WideMediumLayout(
                 Column(GlanceModifier.padding(top = SLOT_GAP_TOP)) {
                     BusyOrNowPlayingSlot(
                         nowPlaying = nowPlaying,
-                        altText = if (st.showDots && busy != null) busyWords(busy.size) else null,
+                        altText = if (st.showDots && busy != null) busyWords(busy.size, leftW.value) else null,
                         altFontSize = 13,
                         palette = palette,
                         maxWidthDp = leftW.value,
@@ -393,7 +393,8 @@ private fun LargeLayout(
     val locale = Locale.getDefault()
     val w = snap.weather
     val busy = view.busyDays
-    val useDedicatedNowPlayingCard = totalH >= 420.dp
+    // Flight card + Now Playing card together need a tall dashboard; otherwise the song uses the compact slot pill.
+    val useDedicatedNowPlayingCard = totalH >= 420.dp && (view.flight == null || totalH >= 560.dp)
     val cardNowPlaying = if (useDedicatedNowPlayingCard) activeNowPlaying(snap, st, now, includePaused = true) else null
     val pillNowPlaying = if (!useDedicatedNowPlayingCard) activeNowPlaying(snap, st, now, includePaused = false) else null
     val outlookOnRight = view.flight != null || cardNowPlaying != null
@@ -434,7 +435,7 @@ private fun LargeLayout(
                 Column(GlanceModifier.padding(top = SLOT_GAP_TOP)) {
                     BusyOrNowPlayingSlot(
                         nowPlaying = pillNowPlaying,
-                        altText = if (st.showDots && busy != null) busyWords(busy.size) else null,
+                        altText = if (st.showDots && busy != null) busyWords(busy.size, leftW.value) else null,
                         altFontSize = 13,
                         palette = palette,
                         maxWidthDp = leftW.value,
@@ -618,7 +619,7 @@ private fun TallLayout(
                 Spacer(GlanceModifier.height(SLOT_GAP_TOP))
                 BusyOrNowPlayingSlot(
                     nowPlaying = nowPlaying,
-                    altText = if (st.showDots && busy != null) busyWords(busy.size) else null,
+                    altText = if (st.showDots && busy != null) busyWords(busy.size, innerW.value) else null,
                     altFontSize = 13,
                     palette = palette,
                     maxWidthDp = innerW.value,
@@ -860,7 +861,7 @@ private fun SmallLayout(
                 if (ut1 != null) {
                     Text("UT1 − UTC: " + signed(ut1, 3) + " s", style = style(10, palette.soft), maxLines = 1)
                 } else if (st.showDots && busy != null) {
-                    Text(busyWords(busy.size), style = style(13, palette.accent, FontWeight.Bold), maxLines = 1)
+                    Text(busyWords(busy.size, innerW.value * 0.6f), style = style(13, palette.accent, FontWeight.Bold), maxLines = 1)
                 }
                 if (showEnv) {
                     if (ut1 != null || (st.showDots && busy != null)) Spacer(GlanceModifier.defaultWeight())
@@ -946,7 +947,7 @@ private fun NoBriefWideLayout(
                     Spacer(GlanceModifier.height(if (compact) 4.dp else SLOT_GAP_TOP))
                     BusyOrNowPlayingSlot(
                         nowPlaying = slotNp,
-                        altText = busyWords(busy!!.size),
+                        altText = busyWords(busy!!.size, leftW.value),
                         altFontSize = 13,
                         palette = palette,
                         maxWidthDp = leftW.value,
@@ -970,7 +971,7 @@ private fun NoBriefWideLayout(
                     Spacer(GlanceModifier.height(SLOT_GAP_TOP))
                     BusyOrNowPlayingSlot(
                         nowPlaying = slotNp,
-                        altText = if (dotsShown) busyWords(busy!!.size) else null,
+                        altText = if (dotsShown) busyWords(busy!!.size, leftW.value) else null,
                         altFontSize = 13,
                         palette = palette,
                         maxWidthDp = leftW.value,
@@ -1200,8 +1201,11 @@ private fun DetailsPanel(
             val range = if (w.hiC != null && w.loC != null) hiLo(w.hiC, w.loC, st.tempUnit) else null
             if (large) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(ImageProvider(skyIcon(w)), contentDescription = skyWord(w.code), modifier = GlanceModifier.size(24.dp))
-                    Spacer(GlanceModifier.width(8.dp))
+                    // Narrow panels (slim Tall) skip the icon, which the header already shows, so the condition fits.
+                    if (widthDp >= 170.dp) {
+                        Image(ImageProvider(skyIcon(w)), contentDescription = skyWord(w.code), modifier = GlanceModifier.size(24.dp))
+                        Spacer(GlanceModifier.width(8.dp))
+                    }
                     Column {
                         Text(skyWord(w.code), style = style(14, palette.ink, FontWeight.Bold), maxLines = 1)
                         if (range != null) Text("High / low $range", style = style(11, palette.soft), maxLines = 1)
@@ -1270,7 +1274,7 @@ private fun DotsPanel(
     Column(modifier, verticalAlignment = Alignment.CenterVertically) {
         BusyOrNowPlayingSlot(
             nowPlaying = slotNp,
-            altText = busyWords(busy.size),
+            altText = busyWords(busy.size, w),
             altFontSize = 13,
             palette = palette,
             maxWidthDp = w,
@@ -1439,7 +1443,7 @@ private fun DayColumn(
         val busy = view.busyDays
         val nowPlaying = activeNowPlaying(snap, st, now)
         val altLine = if (st.showDots && busy != null) {
-            busyWords(busy.size)
+            busyWords(busy.size, width.value)
         } else {
             val w = snap.weather
             when {
@@ -2181,7 +2185,11 @@ private fun eventIntent(e: Event) =
         .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, e.begin)
         .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, e.end)
 
-private fun busyWords(n: Int) = if (n == 1) "1 busy day ahead" else "$n busy days ahead"
+/** "12 busy days ahead", or "12 busy days" where the full line (13 sp bold, ~7.5 dp a character) won't fit. */
+private fun busyWords(n: Int, roomDp: Float = Float.MAX_VALUE): String {
+    val full = if (n == 1) "1 busy day ahead" else "$n busy days ahead"
+    return if (full.length * 7.5f <= roomDp) full else if (n == 1) "1 busy day" else "$n busy days"
+}
 
 private fun signed(v: Double, digits: Int) = (if (v < 0) "−" else "+") + String.format(Locale.US, "%.${digits}f", kotlin.math.abs(v))
 
@@ -2374,8 +2382,9 @@ private fun NowPlayingCard(
                 )
             }
             Spacer(GlanceModifier.height(3.dp))
-            Text(track.title, style = style(12, palette.ink, FontWeight.Bold), maxLines = 1)
-            if (!track.artist.isNullOrBlank()) {
+            // Narrow cards give the title two lines instead of showing the artist, so the card keeps its height.
+            Text(track.title, style = style(12, palette.ink, FontWeight.Bold), maxLines = if (iconOnly) 2 else 1)
+            if (!iconOnly && !track.artist.isNullOrBlank()) {
                 Text(track.artist, style = style(10, palette.soft), maxLines = 1)
             }
         }
