@@ -28,7 +28,7 @@
 - **Glossy Glass & Material You styling** — Choose between **Transparent**, **Solid color** (4 live Android Material You tones or custom HSV/Hex), **Classic tinted glass**, and **Glossy Glass** with curved specular bevels and outward-projected 3D glass beads, event tiles, flight cards, and status pills.
 - **30-day dot matrix** — Hollow ring for today, Material You accented busy days, optional **cake** icons for personal birthdays (holiday calendars excluded automatically), and **plane** icons for detected flights.
 - **Now Playing alternating bubble & media card** — Shows currently playing media (`MediaSessionManager` — YouTube, Spotify, YouTube Music, podcasts) and Pixel's on-device ambient **Now Playing** recognition. On compact widgets, it alternates cleanly with your busy-day count (**15 s** song bubble / **5 s** busy count) using a zero-wakeup native `ViewFlipper`; on the **Large (`4×3+`)** dashboard, it gets its own dedicated card with **Play/Pause** and **Stop** controls.
-- **On-device Gemini Nano summaries** — Uses ML Kit's on-device GenAI Prompt API (when supported by AICore, e.g. Pixel 9/10) with an automatic offline range-summary fallback.
+- **On-device Gemini Nano summaries** — Uses ML Kit's on-device GenAI Prompt API (when supported by AICore, e.g. Pixel 9/10) with an automatic offline range-summary fallback. Optionally bring your own **Google AI Studio** key and pick any usable Gemini model from the live list (off by default; a privacy note explains what is sent).
 - **Weather, US AQI & Wind** — Powered by [Open-Meteo](https://open-meteo.com/) with zero API key required: temperature (`°C`, `°F`, or `K`), daily high/low, color-coded US AQI, and wind speed (`km/h` / `mph`) with 8-point compass bearing.
 - **UT1 − UTC Earth-rotation offset** — Linearly interpolated daily from USNO IERS `finals2000A.daily`.
 - **Smart flight context card** — Automatically detects flights from your calendar (title, location, and description without storing raw notes), wakes up at `T−3h`, and optionally polls **Aviationstack**, **AeroDataBox (RapidAPI)**, or **AirLabs** with your own key stored in hardware-backed Android Keystore (`AES-256-GCM`).
@@ -109,8 +109,7 @@ app/src/main/java/dev/daybrief/
 
 ## Roadmap
 
-- Gmail & airline notification parsing for zero-API delay/gate updates (`play` & `fdroid` flavours)
-- Optional BYOK cloud AI summary fallbacks (Gemini API, Claude, OpenAI)
+- Optional BYOK Claude / OpenAI summary engines
 - Additional context cards
 
 ---

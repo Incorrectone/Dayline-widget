@@ -1564,7 +1564,7 @@ private fun SettingsFooter(lastSyncedAt: Long) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            text = "On-device summaries use Gemini Nano when available and fall back to your calendar automatically. Coming next: Gmail sync and optional cloud API key fallback.",
+            text = "Summaries use Gemini Nano on this device by default, or your own Google AI Studio model if you choose, and fall back to your calendar automatically.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

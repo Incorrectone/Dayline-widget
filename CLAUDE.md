@@ -142,17 +142,15 @@ Responsive across five size classes via `LocalSize.current` (`24 dp` outer corne
 
 ## Roadmap (later rounds, not now)
 
-1. Gmail & airline notification parsing (investigate access method first):
-   - `play` flavour: Google Sign-In with `gmail.readonly` (restricted scope; test mode for personal use).
-   - `fdroid` flavour: IMAP with an app password.
-   - Parse airline delay / gate-change emails & notifications to update the flight card with zero external flight APIs.
-2. AI summary fallbacks (Gemini Nano on-device is live):
+Dropped: Gmail / airline-email parsing (2026-12-17). Calendar + optional BYOK flight status already cover flights; a restricted `gmail.readonly` scope (Google security assessment, whole-inbox access) is not worth it for a privacy-first widget. Don't re-propose it.
+
+1. AI summary fallbacks (Gemini Nano on-device is live):
    1. ~~Gemini Nano through ML Kit GenAI Prompt API (on-device; Pixel 10 supported).~~ (Done)
    2. ~~Optional BYOK Google AI Studio Gemini key.~~ (Done: `CloudBrief`, live model picker)
    3. Optional BYOK Claude or OpenAI key.
-3. Store keys and passwords in encrypted storage only (`SecretStore` via Android Keystore AES-256-GCM).
-4. More context cards.
-5. `play` and `fdroid` product flavours. The F-Droid build has no Play Services and no ML Kit.
+2. Store keys and passwords in encrypted storage only (`SecretStore` via Android Keystore AES-256-GCM).
+3. More context cards.
+4. `play` and `fdroid` product flavours. The F-Droid build has no Play Services and no ML Kit.
 
 ## Rules
 
