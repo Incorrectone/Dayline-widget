@@ -1,14 +1,27 @@
 package dev.daybrief.ui
 
 import android.appwidget.AppWidgetManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import dev.daybrief.data.Lang
+import dev.daybrief.data.SettingsStore
 import dev.daybrief.work.RefreshWorker
+import kotlinx.coroutines.runBlocking
 
 class MainActivity : ComponentActivity() {
+    /**
+     * Applies Dayline's language setting to this Activity's resources, so every screen and dialog uses it
+     * (works on Android 12, where per-app languages don't exist yet). Changing it recreates the Activity.
+     */
+    override fun attachBaseContext(newBase: Context) {
+        val settings = runCatching { runBlocking { SettingsStore.read(newBase.applicationContext) } }.getOrNull()
+        super.attachBaseContext(if (settings != null) Lang.context(newBase, settings) else newBase)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent?.action == AppWidgetManager.ACTION_APPWIDGET_CONFIGURE) {

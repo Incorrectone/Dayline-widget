@@ -7,6 +7,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+import dev.daybrief.R
 
 /**
  * What the right side says, worked out from the calendar alone.
@@ -105,13 +106,18 @@ object Brief {
         if (e.allDay) Instant.ofEpochMilli(e.end - 1).atZone(ZoneOffset.UTC).toLocalDate()
         else Instant.ofEpochMilli(e.end).atZone(zone).toLocalDate()
 
-    fun build(s: Snapshot, st: Settings, now: Long, zone: ZoneId, locale: Locale = Locale.getDefault()): BriefView {
+    /**
+     * Builds what the widget shows. Dayline's own words (headline connectors, dates) come from [l];
+     * event titles are the person's text and pass through unchanged.
+     */
+    fun build(s: Snapshot, st: Settings, now: Long, zone: ZoneId, l: L10n): BriefView {
+        val locale = l.locale
         val events = s.events
-            ?: return BriefView("Allow calendar access in the app", null, emptyList(), null, emptySet(), emptySet(), null)
+            ?: return BriefView(l.s(R.string.allow_calendar_in_app), null, emptyList(), null, emptySet(), emptySet(), null)
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withZone(zone)
-        val date = DateTimeFormatter.ofPattern("EEE, MMM d", locale)
-        val dayMonth = DateTimeFormatter.ofPattern("d MMM", locale)
+        val date = DateTimeFormatter.ofPattern(l.s(R.string.pattern_row_date), locale)
+        val dayMonth = DateTimeFormatter.ofPattern(l.s(R.string.pattern_day_month), locale)
         val monthOnly = DateTimeFormatter.ofPattern("MMM", locale)
 
         val live = events
@@ -141,13 +147,14 @@ object Brief {
 
         val todays = live.filter { dayOf(it, zone) <= today }
         val headline = when {
-            todays.isEmpty() -> "Nothing left today"
+            todays.isEmpty() -> l.s(R.string.headline_nothing)
             else -> {
                 val first = todays.first()
-                val title = cleanTitle(first.title)
-                val at = if (first.allDay) "" else " at " + compactTime(time.format(Instant.ofEpochMilli(first.begin)))
-                val extra = if (todays.size > 1) " and ${todays.size - 1} more" else ""
-                trimWords(title, 34) + at + extra
+                val title = trimWords(cleanTitle(first.title), 34)
+                val timed = if (first.allDay) title
+                else l.s(R.string.headline_at, title, compactTime(time.format(Instant.ofEpochMilli(first.begin))))
+                val more = todays.size - 1
+                if (more > 0) l.q(R.plurals.headline_more, more, timed, more) else timed
             }
         }
 
@@ -174,9 +181,9 @@ object Brief {
                         val label = trimWords(baseSeriesTitle(group.first().title).replace(FILLER_PREFIX, ""), 24)
                         val start = group.minOf { dayOf(it, zone) }
                         val end = group.maxOf { lastDayOf(it, zone) }
-                        val span = formatDateRange(start, end, dayMonth, monthOnly)
+                        val span = formatDateRange(l, start, end, dayMonth, monthOnly)
                         "$label $span"
-                    } + "."
+                    }.let { if (it.endsWith('.')) it else "$it." }   // German dates already end in "Dez."
             }
         }
 
@@ -208,14 +215,16 @@ object Brief {
         formatted.replace(ON_THE_HOUR, "")
 
     private fun formatDateRange(
+        l: L10n,
         start: LocalDate,
         end: LocalDate,
         dayMonth: DateTimeFormatter,
         monthOnly: DateTimeFormatter,
     ): String = when {
         !end.isAfter(start) -> dayMonth.format(start)
-        start.month == end.month && start.year == end.year -> "${start.dayOfMonth}–${end.dayOfMonth} ${monthOnly.format(start)}"
-        else -> "${dayMonth.format(start)}–${dayMonth.format(end)}"
+        start.month == end.month && start.year == end.year ->
+            l.s(R.string.range_same_month, start.dayOfMonth, end.dayOfMonth, monthOnly.format(start))
+        else -> l.s(R.string.range_days, dayMonth.format(start), dayMonth.format(end))
     }
 
     private fun trimWords(text: String, maxChars: Int): String {

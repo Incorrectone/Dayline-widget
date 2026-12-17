@@ -11,6 +11,7 @@ import java.net.URL
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
+import dev.daybrief.R
 
 /** A Gemini model from Google AI Studio's live model list that can write the brief. */
 data class CloudModel(
@@ -19,7 +20,11 @@ data class CloudModel(
     val description: String,
     val tier: Tier,
 ) {
-    enum class Tier(val label: String) { ALIAS("Auto-updating"), STABLE("Stable"), PREVIEW("Preview") }
+    enum class Tier(@androidx.annotation.StringRes val label: Int) {
+        ALIAS(dev.daybrief.R.string.tier_alias),
+        STABLE(dev.daybrief.R.string.tier_stable),
+        PREVIEW(dev.daybrief.R.string.tier_preview),
+    }
 }
 
 /** Result of the most recent cloud summary attempt, shown under the model row in settings. */
@@ -133,9 +138,9 @@ object CloudBrief {
         }
         val raw = first?.takeIf { it.isNotBlank() }
             ?: generate(apiKey, model, prompt, maxOutputTokens = 2048, thinkingOff = false)
-        if (raw.isBlank()) throw ApiException(200, "EMPTY", "Model returned no text · choose another")
+        if (raw.isBlank()) throw ApiException(200, "EMPTY", "Model returned no text")
         AiBrief.cleanOutput(raw).also { Log.d(TAG, "Cloud summary ($model): $it") }
-            ?: throw ApiException(200, "UNUSABLE", "Model reply didn't fit the widget · choose another")
+            ?: throw ApiException(200, "UNUSABLE", "Model reply didn't fit the widget")
     }
 
     private fun generate(apiKey: String, model: String, prompt: String, maxOutputTokens: Int, thinkingOff: Boolean): String {
@@ -151,7 +156,7 @@ object CloudBrief {
 
         val j = JSONObject(request("POST", "$BASE/models/$model:generateContent", apiKey, body.toString()))
         j.optJSONObject("promptFeedback")?.optString("blockReason")?.takeIf { it.isNotBlank() }?.let {
-            throw ApiException(200, "BLOCKED", "Blocked by safety filters ($it)")
+            throw ApiException(200, "BLOCKED", it)
         }
         val parts = j.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
             ?: return ""
@@ -189,25 +194,29 @@ object CloudBrief {
         }
     }
 
-    /** Short, human message for a failure, as shown in settings. */
-    fun describe(t: Throwable): Pair<String, Boolean> = when {
+    /** Short, human message for a failure, as shown in settings, in the language of [res]. */
+    fun describe(res: android.content.res.Resources, t: Throwable): Pair<String, Boolean> = when {
         // The list still includes some models that 404 for newer keys ("no longer available to new users").
         t is ApiException && t.code == 404 && t.message?.contains("new users", ignoreCase = true) == true ->
-            "Not available to new API keys · choose another" to true
-        t is ApiException && t.code == 404 -> "Model no longer available · choose another" to true
+            res.getString(R.string.cloud_err_new_users) to true
+        t is ApiException && t.code == 404 -> res.getString(R.string.cloud_err_gone) to true
         // Free-tier keys get 0 quota on Pro and some preview models: the API answers 429 RESOURCE_EXHAUSTED at once.
         t is ApiException && t.code == 429 && t.message?.contains("quota", ignoreCase = true) == true ->
-            "No free-tier quota for this model · try a Flash or Flash-Lite model" to false
+            res.getString(R.string.cloud_err_quota) to false
         t is ApiException && t.code == 400 && t.message?.contains("instruction", ignoreCase = true) == true ->
-            "This model can't take instructions · choose another" to true
-        t is ApiException && (t.code == 503 || t.code == 500) -> "Model busy right now (high demand) · will retry next refresh" to false
-        t is java.net.SocketTimeoutException -> "Model took too long · try a Flash-Lite model" to false
+            res.getString(R.string.cloud_err_instructions) to true
+        t is ApiException && (t.code == 503 || t.code == 500) -> res.getString(R.string.cloud_err_busy) to false
+        t is java.net.SocketTimeoutException -> res.getString(R.string.cloud_err_timeout) to false
+        t is ApiException && t.status == "EMPTY" -> res.getString(R.string.cloud_err_empty) to false
+        t is ApiException && t.status == "UNUSABLE" -> res.getString(R.string.cloud_err_unusable) to false
+        t is ApiException && t.status == "BLOCKED" -> res.getString(R.string.cloud_err_blocked, t.message.orEmpty()) to false
         t is ApiException && (t.code == 400 && t.message?.contains("API key", ignoreCase = true) == true) ->
-            "API key not valid" to false
-        t is ApiException && (t.code == 401 || t.code == 403) -> "API key rejected (${t.code})" to false
-        t is ApiException && t.code == 429 -> "Rate limit or quota reached · try later" to false
-        t is ApiException -> (t.message ?: "Error ${t.code}").take(90) to false
-        else -> "Network error · ${t.javaClass.simpleName}" to false
+            res.getString(R.string.cloud_err_key_invalid) to false
+        t is ApiException && (t.code == 401 || t.code == 403) -> res.getString(R.string.cloud_err_key_rejected, t.code) to false
+        t is ApiException && t.code == 429 -> res.getString(R.string.cloud_err_rate) to false
+        // Anything else is Google's own message, which comes in English.
+        t is ApiException -> (t.message ?: res.getString(R.string.cloud_err_code, t.code)).take(90) to false
+        else -> res.getString(R.string.cloud_err_network, t.javaClass.simpleName) to false
     }
 
     fun saveStatus(context: Context, status: CloudStatus) {

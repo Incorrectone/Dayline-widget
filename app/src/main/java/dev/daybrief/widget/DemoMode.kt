@@ -34,7 +34,7 @@ import java.util.Properties
  *   adb shell run-as dev.daybrief rm files/demo.properties      # back to real data
  *
  * Keys (all optional): background=TRANSPARENT|BLACK|GLASS, glassStyle=CLASSIC|LIQUID, glassAmount=0.55,
- * glassColor=#101418, solidTone=SURFACE|PRIMARY|SECONDARY|TERTIARY, briefMode=SCROLL|SHORT|OFF,
+ * glassColor=#101418, solidTone=SURFACE|PRIMARY|SECONDARY|TERTIARY, briefMode=SCROLL|SHORT|OFF, language=SYSTEM|ENGLISH|GERMAN,
  * dotsBeside, showDots, nowPlaying (true = sample song playing), flight (true = LH 455 departs in ~1h40),
  * summary=OFF|ONE|COMPACT|FULL, tempUnit=CELSIUS|FAHRENHEIT|KELVIN.
  */
@@ -78,6 +78,8 @@ object DemoMode {
             birthdayUseTheme = true,
             flightUseTheme = true,
             placeName = "San Francisco",
+            locationMode = dev.daybrief.data.LocationMode.MANUAL,
+            language = str("language")?.let { runCatching { dev.daybrief.data.AppLanguage.valueOf(it) }.getOrNull() } ?: real.language,
         )
     }
 

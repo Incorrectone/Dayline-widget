@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Dayline</string>
+    <string name="app_name" translatable="false">Dayline</string>
     <string name="widget_description">Your day at a glance: date, weather, AQI, UT1 − UTC, the next 30 days, Now Playing and a brief.</string>
     <string name="widget_wide_label">Wide</string>
     <string name="widget_wide_description">Slim strip: date, weather, 30-day dots and a short brief. Resizable.</string>
@@ -8,4 +8,369 @@
     <string name="widget_large_label">Large</string>
     <string name="widget_large_description">Full dashboard: weather, dots, flight and Now Playing cards, and your schedule. Resizable.</string>
     <string name="now_playing_listener_label">Dayline · Now Playing</string>
+
+    <!-- Shared formats (not translated) -->
+    <string name="fmt_label_desc" translatable="false">%1$s · %2$s</string>
+    <string name="fmt_label_paren" translatable="false">%1$s (%2$s)</string>
+    <string name="fmt_percent">%1$d%%</string>
+
+    <!-- Actions -->
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_remove">Remove</string>
+    <string name="action_show">Show</string>
+    <string name="action_hide">Hide</string>
+    <string name="action_close">Close</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_apply">Apply</string>
+    <string name="action_allow_access">Allow access</string>
+    <string name="action_refresh_widget">Refresh widget</string>
+
+    <!-- Snackbars and progress -->
+    <string name="snack_calendar_connected">Calendar connected · refreshing widget</string>
+    <string name="snack_refreshing">Refreshing widget…</string>
+    <string name="snack_regenerating_nano">Regenerating Gemini Nano brief…</string>
+    <string name="snack_nano_ready">Gemini Nano ready · generating brief</string>
+    <string name="snack_download_failed">Download failed: %1$s</string>
+    <string name="snack_try_later">try again later</string>
+    <string name="snack_error">error</string>
+    <string name="snack_flight_key_removed">Flight API key removed</string>
+    <string name="snack_flight_key_saved">%1$s key saved securely</string>
+    <string name="snack_flight_provider_set">Flight provider set to %1$s</string>
+    <string name="snack_location_denied">Location permission denied · staying on manual location</string>
+    <string name="nano_starting">Starting download…</string>
+    <string name="nano_downloading">Downloading…</string>
+    <string name="nano_downloading_total">Downloading (%1$d MB)…</string>
+    <string name="nano_downloading_progress">Downloading · %1$d MB</string>
+
+    <!-- Sections -->
+    <string name="sec_language">Language</string>
+    <string name="sec_background">Background</string>
+    <string name="sec_display">Display</string>
+    <string name="sec_brief">Brief &amp; sync</string>
+    <string name="sec_interactions">Interactions</string>
+    <string name="sec_location">Weather location</string>
+
+    <!-- Language -->
+    <string name="language">Language</string>
+    <string name="lang_follow_phone">Follow phone</string>
+    <string name="lang_follow_phone_value">Follow phone (%1$s)</string>
+    <string name="lang_follow_phone_desc">Uses your phone\'s language when Dayline has it, English otherwise</string>
+    <string name="lang_unsupported_title">%1$s isn\'t supported yet</string>
+    <string name="lang_unsupported_body">Dayline isn\'t translated into %1$s yet, so the app and widget show English.</string>
+    <string name="lang_ai_in_phone_language">Write AI summaries in %1$s</string>
+    <string name="lang_ai_in_phone_language_sub">Only the AI-written outlook follows your phone; labels stay in English</string>
+    <string name="lang_choose">Choose a language</string>
+
+    <!-- Background -->
+    <string name="widget_background">Widget background</string>
+    <string name="use_android_theme">Use Android theme</string>
+    <string name="use_android_theme_sub">Match your wallpaper Material You color</string>
+    <string name="theme_tone">Theme tone</string>
+    <string name="background_color">Background color</string>
+    <string name="glass_type">Glass type</string>
+    <string name="glass_color">Glass color</string>
+    <string name="glass_amount">Glass amount</string>
+    <string name="bg_transparent_desc">Blends directly with your wallpaper</string>
+    <string name="bg_solid_desc">Android Material You theme or custom color</string>
+    <string name="bg_glass_desc">Classic frosted tint or glossy beveled glass</string>
+    <string name="bg_summary_solid_theme">Solid color · Android theme (%1$s)</string>
+    <string name="bg_summary_solid_custom">Solid color · %1$s</string>
+    <string name="bg_summary_glass">Tinted glass · %1$s (%2$d%%)</string>
+
+    <!-- Display -->
+    <string name="weather">Weather</string>
+    <string name="weather_sub">Current temperature and sky icon</string>
+    <string name="temp_unit">Temperature unit</string>
+    <string name="temp_celsius_desc">Metric standard</string>
+    <string name="temp_fahrenheit_desc">US customary</string>
+    <string name="temp_kelvin_desc">Absolute thermodynamic scale</string>
+    <string name="aqi_title">Air quality (AQI)</string>
+    <string name="aqi_sub">US AQI from Open-Meteo (free, no key)</string>
+    <string name="wind_title">Wind &amp; direction</string>
+    <string name="wind_sub">Current wind speed and compass bearing</string>
+    <string name="dots_title">30-day dot grid</string>
+    <string name="dots_sub">Busy-day dots and count ahead</string>
+    <string name="busy_dot_color">Busy dot color</string>
+    <string name="android_theme">Android theme</string>
+    <string name="birthday_marker">Birthday marker</string>
+    <string name="birthday_color">Birthday color</string>
+    <string name="flight_marker">Flight marker</string>
+    <string name="flight_marker_color">Flight marker color</string>
+    <string name="ut1_title">UT1 − UTC offset</string>
+    <string name="ut1_sub">Earth rotation offset from IERS</string>
+
+    <!-- Brief & sync -->
+    <string name="ai_summary">AI summary</string>
+    <string name="ai_summary_sub_on_device">Summarize upcoming events with Gemini Nano on this device</string>
+    <string name="ai_summary_sub_auto">Gemini Nano on this device; your AI Studio model as fallback</string>
+    <string name="ai_summary_sub_cloud">Summarize upcoming events with your Google AI Studio model</string>
+    <string name="ai_engine">AI engine</string>
+    <string name="nano_ready">Ready on this device · tap to regenerate</string>
+    <string name="nano_downloadable">Model download required · tap to download</string>
+    <string name="nano_downloading_status">Downloading Gemini Nano…</string>
+    <string name="nano_unavailable">Unavailable on this device · using standard summary</string>
+    <string name="nano_checking">Checking Gemini Nano availability…</string>
+    <string name="ai_studio_key">Google AI Studio key</string>
+    <string name="ai_studio_key_saved">Saved (%1$s) · encrypted on this device</string>
+    <string name="ai_studio_key_add">Tap to add your Gemini API key</string>
+    <string name="cloud_model">Cloud model</string>
+    <string name="cloud_model_add_key">Add a key first</string>
+    <string name="cloud_model_choose">Tap to choose from your available models</string>
+    <string name="cloud_last_summary">Last summary %1$s</string>
+    <string name="privacy">Privacy</string>
+    <string name="privacy_cloud">Cloud summaries send the titles and dates of your next upcoming calendar events to Google\'s Gemini API. On AI Studio\'s free tier, Google may use that content to improve its products. Choose On-device to keep everything on this phone.</string>
+    <string name="brief">Brief</string>
+    <string name="dots_beside">Dots on the side</string>
+    <string name="dots_beside_on">Large 30-day grid on the right; weather details fill the left</string>
+    <string name="dots_beside_off">Dots stay under the date; weather details fill the right</string>
+    <string name="summary_length">Summary length</string>
+    <string name="summary_desc_off">Off</string>
+    <string name="summary_desc_one">One line · next upcoming item</string>
+    <string name="summary_desc_compact">Compact · up to 3 items</string>
+    <string name="summary_desc_full">Full · up to 6 items</string>
+    <string name="summary_hint_off">Hide the outlook paragraph</string>
+    <string name="summary_hint_one">Next upcoming item only</string>
+    <string name="summary_hint_compact">Up to 3 upcoming items</string>
+    <string name="summary_hint_full">Up to 6 upcoming items</string>
+    <string name="refresh_interval">Refresh interval</string>
+    <string name="refresh_hourly">Every hour</string>
+    <string name="refresh_daily">Daily</string>
+    <string name="refresh_every_hours">Every %1$d hours</string>
+    <string name="holidays">Include public holidays</string>
+    <string name="holidays_sub">Show regional and religious holidays in dots and brief</string>
+    <string name="flight_card">Flight context card</string>
+    <string name="flight_card_sub">Takes over within 3 hours of departure</string>
+    <string name="live_flight">Live flight status (BYOK)</string>
+    <string name="live_flight_connected">%1$s connected (%2$s) · delays &amp; gates</string>
+    <string name="live_flight_optional">Optional · Aviationstack or AeroDataBox key for live delays</string>
+    <string name="now_playing_bubble">Now Playing bubble</string>
+    <string name="now_playing_bubble_sub">Alternates with busy days for playing media &amp; Pixel Now Playing (15s / 5s)</string>
+    <string name="notification_access">Notification access</string>
+    <string name="notification_access_enable">Tap to enable Notification Access for Now Playing</string>
+    <string name="notification_access_playing">Playing: %1$s</string>
+    <string name="notification_access_connected">Connected · watches active media &amp; Pixel Now Playing</string>
+
+    <!-- Interactions -->
+    <string name="tap_events">Tap events to open</string>
+    <string name="tap_events_sub">Open calendar event details from the brief</string>
+    <string name="tap_dots">Tap dots to open day</string>
+    <string name="tap_dots_sub">Small targets; off by default to prevent mistaps</string>
+
+    <!-- Location -->
+    <string name="location_source">Location source</string>
+    <string name="loc_manual">Manual</string>
+    <string name="loc_manual_desc">A place you set; nothing is read from the phone</string>
+    <string name="loc_live">Live (approximate)</string>
+    <string name="loc_live_desc">Follows your approximate location (about 2 km) so the weather travels with you</string>
+    <string name="custom_location">Custom location</string>
+    <string name="loc_from_device">%1$s · from your location</string>
+    <string name="loc_waiting">Waiting for your location · tap to refresh</string>
+    <string name="loc_background">Update in the background</string>
+    <string name="loc_background_off">Only updates while Dayline is open · tap to allow all the time</string>
+    <string name="loc_background_on">Allowed all the time · follows you on every refresh</string>
+    <string name="loc_privacy">Your approximate coordinates are sent only to Open-Meteo, to fetch weather and air quality.</string>
+    <string name="place_name">Place name</string>
+    <string name="latitude">Latitude</string>
+    <string name="longitude">Longitude</string>
+    <string name="latitude_range">−90 to 90</string>
+    <string name="longitude_range">−180 to 180</string>
+
+    <!-- Calendar banner and footer -->
+    <string name="calendar_needed">Calendar access needed</string>
+    <string name="calendar_needed_body">Allow read-only calendar access so the widget can show upcoming events and your 30-day dot grid.</string>
+    <string name="footer_last_refreshed">Last refreshed at %1$s. Opening this screen or tapping refresh updates the widget immediately.</string>
+    <string name="footer_refresh_hint">Opening this screen or tapping refresh updates the widget immediately.</string>
+    <string name="footer_ai">Summaries use Gemini Nano on this device by default, or your own Google AI Studio model if you choose, and fall back to your calendar automatically.</string>
+
+    <!-- Flight key dialog -->
+    <string name="flight_dialog_body">Encrypted in Android Keystore. Only your public flight number is queried within 3 hours of departure for delays, gates, and live status.</string>
+    <string name="flight_key_replace">Replace %1$s key (%2$s)</string>
+    <string name="flight_key_new">%1$s API key</string>
+    <string name="provider_aviationstack_hint">aviationstack.com · 100 free req/mo, direct signup</string>
+    <string name="provider_aerodatabox_hint">via RapidAPI · free monthly tier, date-aware</string>
+    <string name="provider_airlabs_hint">airlabs.co · for existing API keys</string>
+
+    <!-- AI Studio dialogs -->
+    <string name="gemini_key_body">Create a free key at aistudio.google.com/apikey. It is encrypted in Android Keystore and sent only to Google\'s Gemini API, with your next upcoming event titles and dates, to write the outlook.</string>
+    <string name="key_replace">Replace key (%1$s)</string>
+    <string name="api_key">API key</string>
+    <string name="models_load_failed">Couldn\'t load models: %1$s</string>
+    <string name="models_none">This key has no Gemini text models available right now.</string>
+    <string name="models_intro">Live list from Google, filtered to text models that can write the brief. Auto-updating models keep working when Google retires versions.</string>
+    <string name="model_gone">Your current model (%1$s) is no longer offered; pick another.</string>
+    <string name="tier_alias">Auto-updating</string>
+    <string name="tier_stable">Stable</string>
+    <string name="tier_preview">Preview</string>
+
+    <!-- Cloud errors -->
+    <string name="cloud_err_new_users">Not available to new API keys · choose another</string>
+    <string name="cloud_err_gone">Model no longer available · choose another</string>
+    <string name="cloud_err_quota">No free-tier quota for this model · try a Flash or Flash-Lite model</string>
+    <string name="cloud_err_instructions">This model can\'t take instructions · choose another</string>
+    <string name="cloud_err_busy">Model busy right now (high demand) · will retry next refresh</string>
+    <string name="cloud_err_timeout">Model took too long · try a Flash-Lite model</string>
+    <string name="cloud_err_key_invalid">API key not valid</string>
+    <string name="cloud_err_key_rejected">API key rejected (%1$d)</string>
+    <string name="cloud_err_rate">Rate limit or quota reached · try later</string>
+    <string name="cloud_err_empty">Model returned no text · choose another</string>
+    <string name="cloud_err_unusable">Model reply didn\'t fit the widget · choose another</string>
+    <string name="cloud_err_blocked">Blocked by safety filters (%1$s)</string>
+    <string name="cloud_err_code">Error %1$d</string>
+    <string name="cloud_err_network">Network error · %1$s</string>
+
+    <!-- Color picker -->
+    <string name="android_theme_color">Android theme color</string>
+    <string name="dynamic_color">Dynamic Material You color</string>
+    <string name="hue">Hue</string>
+    <string name="saturation">Saturation</string>
+    <string name="brightness">Brightness</string>
+    <string name="hex_color">Hex color</string>
+    <string name="color_pure_black">Pure Black</string>
+    <string name="color_obsidian">Obsidian</string>
+    <string name="color_charcoal">Charcoal</string>
+    <string name="color_midnight">Midnight</string>
+    <string name="color_deep_forest">Deep Forest</string>
+    <string name="color_deep_teal">Deep Teal</string>
+    <string name="color_deep_plum">Deep Plum</string>
+    <string name="color_burgundy">Burgundy</string>
+    <string name="color_espresso">Espresso</string>
+    <string name="color_slate">Slate</string>
+    <string name="color_soft_mist">Soft Mist</string>
+    <string name="color_warm_paper">Warm Paper</string>
+    <string name="color_dark_slate">Dark Slate</string>
+    <string name="color_frosted_white">Frosted White</string>
+    <string name="color_ice_blue">Ice Blue</string>
+    <string name="color_mint_glass">Mint Glass</string>
+    <string name="color_deep_ocean">Deep Ocean</string>
+    <string name="color_emerald">Emerald</string>
+    <string name="color_indigo">Indigo</string>
+    <string name="color_amethyst">Amethyst</string>
+    <string name="color_rose_tint">Rose Tint</string>
+    <string name="color_amber_smoke">Amber Smoke</string>
+    <string name="color_graphite">Graphite</string>
+    <string name="color_mint">Mint</string>
+    <string name="color_rose">Rose</string>
+    <string name="color_coral">Coral</string>
+    <string name="color_gold">Gold</string>
+    <string name="color_sky">Sky</string>
+    <string name="color_lavender">Lavender</string>
+    <string name="color_aqua">Aqua</string>
+    <string name="color_lime">Lime</string>
+    <string name="color_tangerine">Tangerine</string>
+    <string name="color_periwinkle">Periwinkle</string>
+    <string name="color_ruby">Ruby</string>
+    <string name="color_white">White</string>
+    <string name="preview_flight_title">FZ-442 Flight</string>
+    <string name="preview_outlook">Training next week and weekend plans ahead.</string>
+    <string name="preview_headline_event">Team Sync</string>
+    <string name="preview_event">Design Review</string>
+
+    <!-- Setting values (enums) -->
+    <string name="bg_transparent">Transparent</string>
+    <string name="bg_solid">Solid color</string>
+    <string name="bg_glass">Tinted glass</string>
+    <string name="glass_classic">Classic</string>
+    <string name="glass_classic_desc">Clean translucent tint — fast and lightweight</string>
+    <string name="glass_glossy">Glossy Glass</string>
+    <string name="glass_glossy_desc">Curved glass bevel, corner sheen, and raised elements</string>
+    <string name="tone_surface">Surface</string>
+    <string name="tone_surface_desc">Neutral wallpaper-tinted card</string>
+    <string name="tone_primary">Primary</string>
+    <string name="tone_primary_desc">Accent container from your wallpaper</string>
+    <string name="tone_secondary">Secondary</string>
+    <string name="tone_secondary_desc">Muted secondary accent tone</string>
+    <string name="tone_tertiary">Tertiary</string>
+    <string name="tone_tertiary_desc">Complementary accent tone</string>
+    <string name="marker_cake">Cake icon</string>
+    <string name="marker_cake_desc">Show a small cake on birthday dates</string>
+    <string name="marker_plane">Plane icon</string>
+    <string name="marker_plane_desc">Show a small plane on flight dates</string>
+    <string name="marker_dot">Simple dot</string>
+    <string name="marker_dot_birthday_desc">Show a regular busy dot on birthday dates</string>
+    <string name="marker_dot_flight_desc">Show a regular busy dot on flight dates</string>
+    <string name="unit_celsius">Celsius</string>
+    <string name="unit_fahrenheit">Fahrenheit</string>
+    <string name="unit_kelvin">Kelvin</string>
+    <string name="engine_on_device">On-device</string>
+    <string name="engine_on_device_desc">Gemini Nano only · nothing leaves the phone</string>
+    <string name="engine_auto">On-device, cloud fallback</string>
+    <string name="engine_auto_desc">Gemini Nano; your AI Studio model when Nano is unavailable</string>
+    <string name="engine_cloud">Google AI Studio</string>
+    <string name="engine_cloud_desc">Your AI Studio model · sends upcoming event titles and dates to Google</string>
+    <string name="brief_scroll">Scrollable</string>
+    <string name="brief_scroll_desc">Outlook, headline and every upcoming event; scroll for more</string>
+    <string name="brief_short">Short</string>
+    <string name="brief_short_desc">Fits without scrolling: outlook, headline and the next events</string>
+    <string name="brief_off">Off</string>
+    <string name="brief_off_desc">No brief: date, weather and the 30-day dots fill the widget</string>
+    <string name="length_off">Off</string>
+    <string name="length_one">One line</string>
+    <string name="length_compact">Compact</string>
+    <string name="length_full">Full</string>
+
+    <!-- Widget -->
+    <plurals name="busy_days_ahead">
+        <item quantity="one">%d busy day ahead</item>
+        <item quantity="other">%d busy days ahead</item>
+    </plurals>
+    <plurals name="busy_days_short">
+        <item quantity="one">%d busy day</item>
+        <item quantity="other">%d busy days</item>
+    </plurals>
+    <plurals name="upcoming_count">
+        <item quantity="one">%d upcoming</item>
+        <item quantity="other">%d upcoming</item>
+    </plurals>
+    <string name="more_below">More below</string>
+    <string name="headline_nothing">Nothing left today</string>
+    <string name="headline_at">%1$s at %2$s</string>
+    <plurals name="headline_more">
+        <item quantity="one">%1$s and %2$d more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
+    <string name="allow_calendar_in_app">Allow calendar access in the app</string>
+    <string name="high_low">High / low %1$s</string>
+    <!-- java.time patterns: a row date like "Thu, Dec 19" and a day like "19 Dec" -->
+    <string name="pattern_row_date" translatable="false">EEE, MMM d</string>
+    <string name="pattern_day_month" translatable="false">d MMM</string>
+    <string name="range_same_month">%1$d–%2$d %3$s</string>
+    <string name="range_days" translatable="false">%1$s–%2$s</string>
+    <string name="sky_clear">Clear</string>
+    <string name="sky_mostly_clear">Mostly clear</string>
+    <string name="sky_partly_cloudy">Partly cloudy</string>
+    <string name="sky_overcast">Overcast</string>
+    <string name="sky_fog">Fog</string>
+    <string name="sky_drizzle">Drizzle</string>
+    <string name="sky_rain">Rain</string>
+    <string name="sky_snow">Snow</string>
+    <string name="sky_showers">Showers</string>
+    <string name="sky_snow_showers">Snow showers</string>
+    <string name="sky_thunderstorm">Thunderstorm</string>
+    <string-array name="compass_points">
+        <item>N</item><item>NE</item><item>E</item><item>SE</item>
+        <item>S</item><item>SW</item><item>W</item><item>NW</item>
+    </string-array>
+    <string name="flight">Flight</string>
+    <string name="flight_cancelled">CANCELLED</string>
+    <string name="flight_landed">LANDED</string>
+    <string name="flight_late">+%1$dm LATE</string>
+    <string name="flight_in_air">IN AIR</string>
+    <string name="flight_on_time">ON TIME</string>
+    <string name="flight_soon">SOON</string>
+    <string name="flight_gate">Gate %1$s</string>
+    <string name="flight_rebook">Check airline for rebooking</string>
+    <string name="flight_arrived">Arrived</string>
+    <string name="flight_arrived_at">Arrived %1$s</string>
+    <string name="flight_est_arrival">Est. arr %1$s</string>
+    <string name="flight_lands">Lands %1$s</string>
+    <string name="flight_est_departure">Est. dep %1$s</string>
+    <string name="flight_departs">Departs %1$s</string>
+    <string name="in_hours_minutes">in %1$d h %2$d min</string>
+    <string name="in_minutes">in %1$d min</string>
+    <string name="now_playing">NOW PLAYING</string>
+    <string name="paused">PAUSED</string>
+    <string name="media_pause">Pause</string>
+    <string name="media_play">Play</string>
+    <string name="media_stop">Stop</string>
 </resources>

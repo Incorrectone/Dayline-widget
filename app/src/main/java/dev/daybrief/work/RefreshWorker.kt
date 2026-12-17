@@ -24,6 +24,8 @@ import dev.daybrief.data.Snapshot
 import dev.daybrief.data.SnapshotStore
 import dev.daybrief.data.SummaryLength
 import dev.daybrief.data.Ut1Source
+import dev.daybrief.data.DeviceLocation
+import dev.daybrief.data.Lang
 import dev.daybrief.data.WeatherSource
 import dev.daybrief.widget.DayBriefWidget
 import java.time.ZoneId
@@ -34,14 +36,15 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
     override suspend fun doWork(): Result {
         val ctx = applicationContext
-        val st = SettingsStore.read(ctx)
+        // Live location: move the weather location to the phone's approximate position first.
+        val st = runCatching { DeviceLocation.refresh(ctx, SettingsStore.read(ctx)) }.getOrElse { SettingsStore.read(ctx) }
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         val old = SnapshotStore.load(ctx)
         val forceAi = inputData.getBoolean(KEY_FORCE_AI, false)
 
         val fetchedWeather = if (st.showWeather || st.showAqi || st.showWind) {
-            runCatching { WeatherSource.fetch(st.lat, st.lon, fetchAqi = st.showAqi) }.getOrNull()
+            runCatching { WeatherSource.fetch(st.weatherLat, st.weatherLon, fetchAqi = st.showAqi) }.getOrNull()
         } else {
             null
         }
@@ -57,7 +60,8 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         if (st.aiSummary && st.summary != SummaryLength.OFF && finalEvents != null) {
             val nextKey = AiBrief.inputKey(finalEvents, st.summary, st.showHolidays, now, zone, AiBrief.engineTag(st))
             if (forceAi || old.aiKey != nextKey || old.aiOutlook.isNullOrBlank()) {
-                val nano = suspend { AiBrief.summarize(finalEvents, st.summary, st.showHolidays, now, zone) }
+                val aiLocale = Lang.aiLocale(st)
+                val nano = suspend { AiBrief.summarize(finalEvents, st.summary, st.showHolidays, now, zone, aiLocale) }
                 val generated = when (st.aiEngine) {
                     AiEngine.ON_DEVICE -> nano()
                     AiEngine.AUTO -> nano() ?: cloudSummary(st, finalEvents, now, zone)
@@ -129,11 +133,11 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val key = SecretStore.get(ctx, SecretStore.KEY_GEMINI_API)
         if (key.isNullOrBlank() || st.cloudModel.isBlank()) return null
         return try {
-            CloudBrief.summarize(key, st.cloudModel, events, st.summary, st.showHolidays, now, zone).also {
-                if (it != null) CloudBrief.saveStatus(ctx, CloudStatus(ok = true, message = "Last summary", at = now))
+            CloudBrief.summarize(key, st.cloudModel, events, st.summary, st.showHolidays, now, zone, Lang.aiLocale(st)).also {
+                if (it != null) CloudBrief.saveStatus(ctx, CloudStatus(ok = true, message = "", at = now))
             }
         } catch (t: Throwable) {
-            val (message, gone) = CloudBrief.describe(t)
+            val (message, gone) = CloudBrief.describe(Lang.context(ctx, st).resources, t)
             android.util.Log.w("DayBriefCloud", "Cloud summary failed (${st.cloudModel}): ${t.javaClass.simpleName}: ${t.message}")
             CloudBrief.saveStatus(ctx, CloudStatus(ok = false, message = message, at = now, modelGone = gone))
             null

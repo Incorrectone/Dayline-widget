@@ -81,6 +81,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -112,6 +115,10 @@ import dev.daybrief.data.SnapshotStore
 import dev.daybrief.data.BriefMode
 import dev.daybrief.data.SummaryLength
 import dev.daybrief.data.TempUnit
+import dev.daybrief.data.AppLanguage
+import dev.daybrief.data.DeviceLocation
+import dev.daybrief.data.Lang
+import dev.daybrief.data.LocationMode
 import dev.daybrief.widget.DayBriefWidget
 import dev.daybrief.widget.GlassBackdrop
 import dev.daybrief.work.RefreshWorker
@@ -177,7 +184,7 @@ fun SettingsScreen() {
         hasCalendar = granted
         if (granted) {
             RefreshWorker.runNow(context, forceAi = true)
-            scope.launch { snackbarHostState.showSnackbar("Calendar connected · refreshing widget") }
+            scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.snack_calendar_connected)) }
         }
     }
 
@@ -195,36 +202,36 @@ fun SettingsScreen() {
         if (isDownloadingNano) return
         isDownloadingNano = true
         nanoStatus = NanoAvailability.DOWNLOADING
-        nanoProgressText = "Starting download…"
+        nanoProgressText = context.getString(R.string.nano_starting)
         scope.launch {
             try {
                 AiBrief.download().collect { dl ->
                     when (dl) {
                         is DownloadStatus.DownloadStarted -> {
                             val totalMb = dl.bytesToDownload / (1024 * 1024)
-                            nanoProgressText = if (totalMb > 0) "Downloading ($totalMb MB)…" else "Downloading…"
+                            nanoProgressText = if (totalMb > 0) context.getString(R.string.nano_downloading_total, totalMb.toInt()) else context.getString(R.string.nano_downloading)
                         }
                         is DownloadStatus.DownloadProgress -> {
                             val mb = dl.totalBytesDownloaded / (1024 * 1024)
-                            nanoProgressText = "Downloading · $mb MB"
+                            nanoProgressText = context.getString(R.string.nano_downloading_progress, mb.toInt())
                         }
                         DownloadStatus.DownloadCompleted -> {
                             nanoProgressText = null
                             nanoStatus = NanoAvailability.AVAILABLE
                             RefreshWorker.runNow(context, forceAi = true)
-                            snackbarHostState.showSnackbar("Gemini Nano ready · generating brief")
+                            snackbarHostState.showSnackbar(context.getString(R.string.snack_nano_ready))
                         }
                         is DownloadStatus.DownloadFailed -> {
                             nanoProgressText = null
                             nanoStatus = AiBrief.checkStatus()
-                            snackbarHostState.showSnackbar("Download failed: ${dl.e.message ?: "try again later"}")
+                            snackbarHostState.showSnackbar(context.getString(R.string.snack_download_failed, dl.e.message ?: context.getString(R.string.snack_try_later)))
                         }
                     }
                 }
             } catch (t: Throwable) {
                 nanoProgressText = null
                 nanoStatus = AiBrief.checkStatus()
-                snackbarHostState.showSnackbar("Download failed: ${t.message ?: "error"}")
+                snackbarHostState.showSnackbar(context.getString(R.string.snack_download_failed, t.message ?: context.getString(R.string.snack_error)))
             } finally {
                 isDownloadingNano = false
             }
@@ -251,14 +258,14 @@ fun SettingsScreen() {
         onRefreshNow = {
             RefreshWorker.runNow(context, forceAi = true)
             lastSyncedAt = System.currentTimeMillis()
-            scope.launch { snackbarHostState.showSnackbar("Refreshing widget…") }
+            scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.snack_refreshing)) }
         },
         onNanoAction = {
             when (nanoStatus) {
                 NanoAvailability.DOWNLOADABLE -> startNanoDownload()
                 NanoAvailability.AVAILABLE -> {
                     RefreshWorker.runNow(context, forceAi = true)
-                    scope.launch { snackbarHostState.showSnackbar("Regenerating Gemini Nano brief…") }
+                    scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.snack_regenerating_nano)) }
                 }
                 else -> refreshNanoStatus()
             }
@@ -272,9 +279,9 @@ fun SettingsScreen() {
             RefreshWorker.runNow(context, forceAi = true)
             scope.launch {
                 val msg = when {
-                    newKey == "" -> "Flight API key removed"
-                    newKey != null -> "${provider.label} key saved securely"
-                    else -> "Flight provider set to ${provider.label}"
+                    newKey == "" -> context.getString(R.string.snack_flight_key_removed)
+                    newKey != null -> context.getString(R.string.snack_flight_key_saved, provider.label)
+                    else -> context.getString(R.string.snack_flight_provider_set, provider.label)
                 }
                 snackbarHostState.showSnackbar(msg)
             }
@@ -303,6 +310,8 @@ private enum class ActiveDialog {
     GEMINI_MODEL,
     REFRESH,
     LOCATION,
+    LOCATION_MODE,
+    LANGUAGE,
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -347,6 +356,39 @@ fun SettingsContent(
     LaunchedEffect(lastSyncedAt, settings.cloudModel, settings.aiEngine) { cloudStatus = CloudBrief.loadStatus(context) }
     val regenerate = { RefreshWorker.runNow(context, forceAi = true) }
 
+    val scope = rememberCoroutineScope()
+
+    // Language: changing it recreates the Activity so every screen and dialog picks up the new resources.
+    val activity = context as? android.app.Activity
+    val changeLanguage: ((Settings) -> Settings) -> Unit = { change ->
+        scope.launch {
+            SettingsStore.update(context, change)
+            DayBriefWidget.refreshAll(context)
+            RefreshWorker.runNow(context)
+            activity?.recreate()
+        }
+    }
+
+    // Live location: approximate permission first; "Allow all the time" is an optional second step.
+    var hasLocation by remember { mutableStateOf(DeviceLocation.hasPermission(context)) }
+    var hasBackgroundLocation by remember { mutableStateOf(DeviceLocation.hasBackground(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasLocation = DeviceLocation.hasPermission(context)
+        hasBackgroundLocation = DeviceLocation.hasBackground(context)
+    }
+    val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasLocation = granted
+        if (granted) {
+            onUpdate { it.copy(locationMode = LocationMode.LIVE) }
+        } else {
+            scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.snack_location_denied)) }
+        }
+    }
+    val askBackgroundLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasBackgroundLocation = granted
+        if (granted) RefreshWorker.runNow(context)
+    }
+
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -356,12 +398,12 @@ fun SettingsContent(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             LargeTopAppBar(
-                title = { Text("Dayline") },
+                title = { Text(stringResource(R.string.app_name)) },
                 actions = {
                     IconButton(onClick = onRefreshNow) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh widget",
+                            contentDescription = stringResource(R.string.action_refresh_widget),
                         )
                     }
                 },
@@ -394,8 +436,38 @@ fun SettingsContent(
                 }
             }
 
+            item(key = "sec_language") {
+                SectionHeader(stringResource(R.string.sec_language))
+                val phone = Lang.systemLocale()
+                SettingsGroup(itemBackground = itemBackground) {
+                    item { shape, containerColor ->
+                        ValueRow(
+                            icon = SettingIcon.Drawable(R.drawable.ic_setting_language),
+                            title = stringResource(R.string.language),
+                            subtitle = languageLabel(settings.language),
+                            shape = shape,
+                            containerColor = containerColor,
+                            onClick = { activeDialog = ActiveDialog.LANGUAGE },
+                        )
+                    }
+                    if (settings.language == AppLanguage.SYSTEM && !Lang.systemSupported()) {
+                        item { shape, containerColor ->
+                            UnsupportedLanguageNote(
+                                phoneLanguage = Lang.nativeName(phone),
+                                aiInPhoneLanguage = settings.aiInPhoneLanguage,
+                                shape = shape,
+                                containerColor = containerColor,
+                                dark = isDark,
+                                onAiInPhoneLanguage = { v -> onUpdate { it.copy(aiInPhoneLanguage = v) } },
+                                onChoose = { activeDialog = ActiveDialog.LANGUAGE },
+                            )
+                        }
+                    }
+                }
+            }
+
             item(key = "sec_background") {
-                SectionHeader("Background")
+                SectionHeader(stringResource(R.string.sec_background))
                 BackgroundPreviewCard(
                     settings = settings,
                     liveGlassAmount = liveGlassAmount,
@@ -405,7 +477,7 @@ fun SettingsContent(
                     item { shape, containerColor ->
                         ValueRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
-                            title = "Widget background",
+                            title = stringResource(R.string.widget_background),
                             subtitle = backgroundSummary(settings, liveGlassAmount),
                             shape = shape,
                             containerColor = containerColor,
@@ -417,8 +489,8 @@ fun SettingsContent(
                         item { shape, containerColor ->
                             SwitchRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_glass),
-                                title = "Use Android theme",
-                                subtitle = "Match your wallpaper Material You color",
+                                title = stringResource(R.string.use_android_theme),
+                                subtitle = stringResource(R.string.use_android_theme_sub),
                                 checked = settings.solidUseTheme,
                                 shape = shape,
                                 containerColor = containerColor,
@@ -430,8 +502,8 @@ fun SettingsContent(
                                 val themeColor = GlassBackdrop.resolveThemeColor(context, settings.solidThemeTone)
                                 ColorRow(
                                     icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
-                                    title = "Theme tone",
-                                    subtitle = "${settings.solidThemeTone.label} · ${settings.solidThemeTone.description}",
+                                    title = stringResource(R.string.theme_tone),
+                                    subtitle = labelDesc(settings.solidThemeTone.label, settings.solidThemeTone.description),
                                     swatch = themeColor,
                                     shape = shape,
                                     containerColor = containerColor,
@@ -442,8 +514,8 @@ fun SettingsContent(
                             item { shape, containerColor ->
                                 ColorRow(
                                     icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
-                                    title = "Background color",
-                                    subtitle = presetNameOrHex(settings.solidColor, SOLID_COLOR_PRESETS),
+                                    title = stringResource(R.string.background_color),
+                                    subtitle = presetNameOrHex(context, settings.solidColor, SOLID_COLOR_PRESETS),
                                     swatch = Color(settings.solidColor or 0xFF000000.toInt()),
                                     shape = shape,
                                     containerColor = containerColor,
@@ -457,8 +529,8 @@ fun SettingsContent(
                         item { shape, containerColor ->
                             ValueRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_glass),
-                                title = "Glass type",
-                                subtitle = "${settings.glassStyle.label} · ${settings.glassStyle.description}",
+                                title = stringResource(R.string.glass_type),
+                                subtitle = labelDesc(settings.glassStyle.label, settings.glassStyle.description),
                                 shape = shape,
                                 containerColor = containerColor,
                                 onClick = { activeDialog = ActiveDialog.GLASS_STYLE },
@@ -467,8 +539,8 @@ fun SettingsContent(
                         item { shape, containerColor ->
                             ColorRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
-                                title = "Glass color",
-                                subtitle = presetNameOrHex(settings.glassColor, GLASS_COLOR_PRESETS),
+                                title = stringResource(R.string.glass_color),
+                                subtitle = presetNameOrHex(context, settings.glassColor, GLASS_COLOR_PRESETS),
                                 swatch = Color(settings.glassColor or 0xFF000000.toInt()),
                                 shape = shape,
                                 containerColor = containerColor,
@@ -478,8 +550,8 @@ fun SettingsContent(
                         item { shape, containerColor ->
                             SliderRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_opacity),
-                                title = "Glass amount",
-                                valueLabel = "${(liveGlassAmount * 100).roundToInt()}%",
+                                title = stringResource(R.string.glass_amount),
+                                valueLabel = stringResource(R.string.fmt_percent, (liveGlassAmount * 100).roundToInt()),
                                 value = liveGlassAmount,
                                 valueRange = 0.15f..0.90f,
                                 shape = shape,
@@ -496,13 +568,13 @@ fun SettingsContent(
             }
 
             item(key = "sec_display") {
-                SectionHeader("Display")
+                SectionHeader(stringResource(R.string.sec_display))
                 SettingsGroup(itemBackground = itemBackground) {
                     item { shape, containerColor ->
                         SwitchRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_weather),
-                            title = "Weather",
-                            subtitle = "Current temperature and sky icon",
+                            title = stringResource(R.string.weather),
+                            subtitle = stringResource(R.string.weather_sub),
                             checked = settings.showWeather,
                             shape = shape,
                             containerColor = containerColor,
@@ -512,8 +584,8 @@ fun SettingsContent(
                     item { shape, containerColor ->
                         ValueRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_thermostat),
-                            title = "Temperature unit",
-                            subtitle = "${settings.tempUnit.label} (${settings.tempUnit.symbol})",
+                            title = stringResource(R.string.temp_unit),
+                            subtitle = stringResource(R.string.fmt_label_paren, stringResource(settings.tempUnit.label), settings.tempUnit.symbol),
                             enabled = settings.showWeather,
                             shape = shape,
                             containerColor = containerColor,
@@ -523,8 +595,8 @@ fun SettingsContent(
                     item { shape, containerColor ->
                         SwitchRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_weather),
-                            title = "Air quality (AQI)",
-                            subtitle = "US AQI from Open-Meteo (free, no key)",
+                            title = stringResource(R.string.aqi_title),
+                            subtitle = stringResource(R.string.aqi_sub),
                             checked = settings.showAqi,
                             shape = shape,
                             containerColor = containerColor,
@@ -534,8 +606,8 @@ fun SettingsContent(
                     item { shape, containerColor ->
                         SwitchRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_weather),
-                            title = "Wind & direction",
-                            subtitle = "Current wind speed and compass bearing",
+                            title = stringResource(R.string.wind_title),
+                            subtitle = stringResource(R.string.wind_sub),
                             checked = settings.showWind,
                             shape = shape,
                             containerColor = containerColor,
@@ -545,8 +617,8 @@ fun SettingsContent(
                     item { shape, containerColor ->
                         SwitchRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_dots),
-                            title = "30-day dot grid",
-                            subtitle = "Busy-day dots and count ahead",
+                            title = stringResource(R.string.dots_title),
+                            subtitle = stringResource(R.string.dots_sub),
                             checked = settings.showDots,
                             shape = shape,
                             containerColor = containerColor,
@@ -573,8 +645,8 @@ fun SettingsContent(
                         item { shape, containerColor ->
                             ColorRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
-                                title = "Busy dot color",
-                                subtitle = if (settings.dotUseTheme) "Android theme" else presetNameOrHex(settings.dotColor, ACCENT_COLOR_PRESETS),
+                                title = stringResource(R.string.busy_dot_color),
+                                subtitle = if (settings.dotUseTheme) stringResource(R.string.android_theme) else presetNameOrHex(context, settings.dotColor, ACCENT_COLOR_PRESETS),
                                 swatch = busySwatch,
                                 shape = shape,
                                 containerColor = containerColor,
@@ -584,8 +656,8 @@ fun SettingsContent(
                         item { shape, containerColor ->
                             ValueRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_cake),
-                                title = "Birthday marker",
-                                subtitle = settings.birthdayStyle.label,
+                                title = stringResource(R.string.birthday_marker),
+                                subtitle = stringResource(settings.birthdayStyle.label),
                                 shape = shape,
                                 containerColor = containerColor,
                                 onClick = { activeDialog = ActiveDialog.BIRTHDAY_STYLE },
@@ -594,8 +666,8 @@ fun SettingsContent(
                         item { shape, containerColor ->
                             ColorRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
-                                title = "Birthday color",
-                                subtitle = if (settings.birthdayUseTheme) "Android theme" else presetNameOrHex(settings.birthdayColor, ACCENT_COLOR_PRESETS),
+                                title = stringResource(R.string.birthday_color),
+                                subtitle = if (settings.birthdayUseTheme) stringResource(R.string.android_theme) else presetNameOrHex(context, settings.birthdayColor, ACCENT_COLOR_PRESETS),
                                 swatch = bdaySwatch,
                                 shape = shape,
                                 containerColor = containerColor,
@@ -605,8 +677,8 @@ fun SettingsContent(
                         item { shape, containerColor ->
                             ValueRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_flight),
-                                title = "Flight marker",
-                                subtitle = settings.flightMarkerStyle.label,
+                                title = stringResource(R.string.flight_marker),
+                                subtitle = stringResource(settings.flightMarkerStyle.label),
                                 shape = shape,
                                 containerColor = containerColor,
                                 onClick = { activeDialog = ActiveDialog.FLIGHT_STYLE },
@@ -615,8 +687,8 @@ fun SettingsContent(
                         item { shape, containerColor ->
                             ColorRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
-                                title = "Flight marker color",
-                                subtitle = if (settings.flightUseTheme) "Android theme" else presetNameOrHex(settings.flightColor, ACCENT_COLOR_PRESETS),
+                                title = stringResource(R.string.flight_marker_color),
+                                subtitle = if (settings.flightUseTheme) stringResource(R.string.android_theme) else presetNameOrHex(context, settings.flightColor, ACCENT_COLOR_PRESETS),
                                 swatch = flightSwatch,
                                 shape = shape,
                                 containerColor = containerColor,
@@ -627,8 +699,8 @@ fun SettingsContent(
                     item { shape, containerColor ->
                         SwitchRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_ut1),
-                            title = "UT1 − UTC offset",
-                            subtitle = "Earth rotation offset from IERS",
+                            title = stringResource(R.string.ut1_title),
+                            subtitle = stringResource(R.string.ut1_sub),
                             checked = settings.showUt1,
                             shape = shape,
                             containerColor = containerColor,
@@ -639,16 +711,16 @@ fun SettingsContent(
             }
 
             item(key = "sec_brief") {
-                SectionHeader("Brief & sync")
+                SectionHeader(stringResource(R.string.sec_brief))
                 SettingsGroup(itemBackground = itemBackground) {
                     item { shape, containerColor ->
                         SwitchRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_glass),
-                            title = "AI summary",
+                            title = stringResource(R.string.ai_summary),
                             subtitle = when (settings.aiEngine) {
-                                AiEngine.ON_DEVICE -> "Summarize upcoming events with Gemini Nano on this device"
-                                AiEngine.AUTO -> "Gemini Nano on this device; your AI Studio model as fallback"
-                                AiEngine.CLOUD -> "Summarize upcoming events with your Google AI Studio model"
+                                AiEngine.ON_DEVICE -> stringResource(R.string.ai_summary_sub_on_device)
+                                AiEngine.AUTO -> stringResource(R.string.ai_summary_sub_auto)
+                                AiEngine.CLOUD -> stringResource(R.string.ai_summary_sub_cloud)
                             },
                             checked = settings.aiSummary,
                             shape = shape,
@@ -660,8 +732,8 @@ fun SettingsContent(
                         item { shape, containerColor ->
                             ValueRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_summary),
-                                title = "AI engine",
-                                subtitle = "${settings.aiEngine.label} · ${settings.aiEngine.description}",
+                                title = stringResource(R.string.ai_engine),
+                                subtitle = labelDesc(settings.aiEngine.label, settings.aiEngine.description),
                                 shape = shape,
                                 containerColor = containerColor,
                                 onClick = { activeDialog = ActiveDialog.AI_ENGINE },
@@ -670,11 +742,11 @@ fun SettingsContent(
                         if (settings.aiEngine != AiEngine.CLOUD) {
                             item { shape, containerColor ->
                                 val statusSubtitle = nanoProgressText ?: when (nanoStatus) {
-                                    NanoAvailability.AVAILABLE -> "Ready on this device · tap to regenerate"
-                                    NanoAvailability.DOWNLOADABLE -> "Model download required · tap to download"
-                                    NanoAvailability.DOWNLOADING -> "Downloading Gemini Nano…"
-                                    NanoAvailability.UNAVAILABLE -> "Unavailable on this device · using standard summary"
-                                    null -> "Checking Gemini Nano availability…"
+                                    NanoAvailability.AVAILABLE -> stringResource(R.string.nano_ready)
+                                    NanoAvailability.DOWNLOADABLE -> stringResource(R.string.nano_downloadable)
+                                    NanoAvailability.DOWNLOADING -> stringResource(R.string.nano_downloading_status)
+                                    NanoAvailability.UNAVAILABLE -> stringResource(R.string.nano_unavailable)
+                                    null -> stringResource(R.string.nano_checking)
                                 }
                                 ValueRow(
                                     icon = SettingIcon.Drawable(R.drawable.ic_setting_summary),
@@ -691,9 +763,9 @@ fun SettingsContent(
                             item { shape, containerColor ->
                                 ValueRow(
                                     icon = SettingIcon.Drawable(R.drawable.ic_setting_summary),
-                                    title = "Google AI Studio key",
-                                    subtitle = SecretStore.maskedHint(geminiKey)?.let { "Saved ($it) · encrypted on this device" }
-                                        ?: "Tap to add your Gemini API key",
+                                    title = stringResource(R.string.ai_studio_key),
+                                    subtitle = SecretStore.maskedHint(geminiKey)?.let { stringResource(R.string.ai_studio_key_saved, it) }
+                                        ?: stringResource(R.string.ai_studio_key_add),
                                     shape = shape,
                                     containerColor = containerColor,
                                     onClick = { activeDialog = ActiveDialog.GEMINI_KEY },
@@ -703,15 +775,15 @@ fun SettingsContent(
                                 val status = cloudStatus
                                 val statusText = when {
                                     status == null -> null
-                                    status.ok -> "${status.message} " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(status.at))
+                                    status.ok -> stringResource(R.string.cloud_last_summary, java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, LocalConfiguration.current.locales[0]).format(java.util.Date(status.at)))
                                     else -> status.message
                                 }
                                 ValueRow(
                                     icon = SettingIcon.Drawable(R.drawable.ic_setting_summary),
-                                    title = "Cloud model",
+                                    title = stringResource(R.string.cloud_model),
                                     subtitle = when {
-                                        geminiKey.isNullOrBlank() -> "Add a key first"
-                                        settings.cloudModel.isBlank() -> "Tap to choose from your available models"
+                                        geminiKey.isNullOrBlank() -> stringResource(R.string.cloud_model_add_key)
+                                        settings.cloudModel.isBlank() -> stringResource(R.string.cloud_model_choose)
                                         statusText != null -> "${settings.cloudModel} · $statusText"
                                         else -> settings.cloudModel
                                     },
@@ -729,8 +801,8 @@ fun SettingsContent(
                     item { shape, containerColor ->
                         ValueRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_summary),
-                            title = "Brief",
-                            subtitle = "${settings.briefMode.label} · ${settings.briefMode.description}",
+                            title = stringResource(R.string.brief),
+                            subtitle = labelDesc(settings.briefMode.label, settings.briefMode.description),
                             shape = shape,
                             containerColor = containerColor,
                             onClick = { activeDialog = ActiveDialog.BRIEF_MODE },
@@ -740,11 +812,11 @@ fun SettingsContent(
                         item { shape, containerColor ->
                             SwitchRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_dots),
-                                title = "Dots on the side",
+                                title = stringResource(R.string.dots_beside),
                                 subtitle = if (settings.dotsBeside) {
-                                    "Large 30-day grid on the right; weather details fill the left"
+                                    stringResource(R.string.dots_beside_on)
                                 } else {
-                                    "Dots stay under the date; weather details fill the right"
+                                    stringResource(R.string.dots_beside_off)
                                 },
                                 checked = settings.dotsBeside,
                                 enabled = settings.showDots,
@@ -757,8 +829,8 @@ fun SettingsContent(
                         item { shape, containerColor ->
                             ValueRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_summary),
-                                title = "Summary length",
-                                subtitle = summaryDescription(settings.summary),
+                                title = stringResource(R.string.summary_length),
+                                subtitle = stringResource(summaryDescription(settings.summary)),
                                 shape = shape,
                                 containerColor = containerColor,
                                 onClick = { activeDialog = ActiveDialog.SUMMARY },
@@ -768,7 +840,7 @@ fun SettingsContent(
                     item { shape, containerColor ->
                         ValueRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_schedule),
-                            title = "Refresh interval",
+                            title = stringResource(R.string.refresh_interval),
                             subtitle = refreshDescription(settings.refreshHours),
                             shape = shape,
                             containerColor = containerColor,
@@ -778,8 +850,8 @@ fun SettingsContent(
                     item { shape, containerColor ->
                         SwitchRow(
                             icon = SettingIcon.Vector(Icons.Rounded.DateRange),
-                            title = "Include public holidays",
-                            subtitle = "Show regional and religious holidays in dots and brief",
+                            title = stringResource(R.string.holidays),
+                            subtitle = stringResource(R.string.holidays_sub),
                             checked = settings.showHolidays,
                             shape = shape,
                             containerColor = containerColor,
@@ -789,8 +861,8 @@ fun SettingsContent(
                     item { shape, containerColor ->
                         SwitchRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_flight),
-                            title = "Flight context card",
-                            subtitle = "Takes over within 3 hours of departure",
+                            title = stringResource(R.string.flight_card),
+                            subtitle = stringResource(R.string.flight_card_sub),
                             checked = settings.contextCards,
                             shape = shape,
                             containerColor = containerColor,
@@ -801,11 +873,11 @@ fun SettingsContent(
                         item { shape, containerColor ->
                             ValueRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_flight),
-                                title = "Live flight status (BYOK)",
+                                title = stringResource(R.string.live_flight),
                                 subtitle = if (flightKeyHint != null) {
-                                    "${settings.flightProvider.label} connected ($flightKeyHint) · delays & gates"
+                                    stringResource(R.string.live_flight_connected, settings.flightProvider.label, flightKeyHint)
                                 } else {
-                                    "Optional · Aviationstack or AeroDataBox key for live delays"
+                                    stringResource(R.string.live_flight_optional)
                                 },
                                 shape = shape,
                                 containerColor = containerColor,
@@ -816,8 +888,8 @@ fun SettingsContent(
                     item { shape, containerColor ->
                         SwitchRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_music),
-                            title = "Now Playing bubble",
-                            subtitle = "Alternates with busy days for playing media & Pixel Now Playing (15s / 5s)",
+                            title = stringResource(R.string.now_playing_bubble),
+                            subtitle = stringResource(R.string.now_playing_bubble_sub),
                             checked = settings.showNowPlaying,
                             shape = shape,
                             containerColor = containerColor,
@@ -828,11 +900,11 @@ fun SettingsContent(
                         item { shape, containerColor ->
                             ValueRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_music),
-                                title = "Notification access",
+                                title = stringResource(R.string.notification_access),
                                 subtitle = when {
-                                    !hasNotificationAccess -> "Tap to enable Notification Access for Now Playing"
-                                    activeNowPlaying != null -> "Playing: ${activeNowPlaying.displayText()}"
-                                    else -> "Connected · watches active media & Pixel Now Playing"
+                                    !hasNotificationAccess -> stringResource(R.string.notification_access_enable)
+                                    activeNowPlaying != null -> stringResource(R.string.notification_access_playing, activeNowPlaying.displayText())
+                                    else -> stringResource(R.string.notification_access_connected)
                                 },
                                 shape = shape,
                                 containerColor = containerColor,
@@ -844,13 +916,13 @@ fun SettingsContent(
             }
 
             item(key = "sec_interactions") {
-                SectionHeader("Interactions")
+                SectionHeader(stringResource(R.string.sec_interactions))
                 SettingsGroup(itemBackground = itemBackground) {
                     item { shape, containerColor ->
                         SwitchRow(
                             icon = SettingIcon.Vector(Icons.Rounded.DateRange),
-                            title = "Tap events to open",
-                            subtitle = "Open calendar event details from the brief",
+                            title = stringResource(R.string.tap_events),
+                            subtitle = stringResource(R.string.tap_events_sub),
                             checked = settings.tapRows,
                             shape = shape,
                             containerColor = containerColor,
@@ -860,8 +932,8 @@ fun SettingsContent(
                     item { shape, containerColor ->
                         SwitchRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_touch),
-                            title = "Tap dots to open day",
-                            subtitle = "Small targets; off by default to prevent mistaps",
+                            title = stringResource(R.string.tap_dots),
+                            subtitle = stringResource(R.string.tap_dots_sub),
                             checked = settings.tapDots,
                             enabled = settings.showDots,
                             shape = shape,
@@ -873,19 +945,65 @@ fun SettingsContent(
             }
 
             item(key = "sec_location") {
-                SectionHeader("Weather location")
+                SectionHeader(stringResource(R.string.sec_location))
+                val live = settings.locationMode == LocationMode.LIVE
+                val coords = String.format(Locale.US, "%.2f, %.2f", settings.weatherLat, settings.weatherLon)
+                val hasFix = settings.liveLat != null
                 SettingsGroup(itemBackground = itemBackground) {
                     item { shape, containerColor ->
-                        val coords = String.format(Locale.US, "%.2f, %.2f", settings.lat, settings.lon)
                         ValueRow(
                             icon = SettingIcon.Vector(Icons.Rounded.LocationOn),
-                            title = settings.placeName.ifBlank { "Custom location" },
-                            subtitle = coords,
+                            title = stringResource(R.string.location_source),
+                            subtitle = stringResource(settings.locationMode.label),
                             shape = shape,
                             containerColor = containerColor,
-                            onClick = { activeDialog = ActiveDialog.LOCATION },
+                            onClick = { activeDialog = ActiveDialog.LOCATION_MODE },
                         )
                     }
+                    item { shape, containerColor ->
+                        ValueRow(
+                            icon = SettingIcon.Vector(Icons.Rounded.LocationOn),
+                            title = settings.weatherPlace.ifBlank { stringResource(R.string.custom_location) },
+                            subtitle = when {
+                                !live -> coords
+                                hasLocation && hasFix -> stringResource(R.string.loc_from_device, coords)
+                                else -> stringResource(R.string.loc_waiting)
+                            },
+                            shape = shape,
+                            containerColor = containerColor,
+                            // Live: tap refreshes from the current position; Manual: edit the place.
+                            onClick = { if (live) onRefreshNow() else activeDialog = ActiveDialog.LOCATION },
+                        )
+                    }
+                    if (live && hasLocation) {
+                        item { shape, containerColor ->
+                            ValueRow(
+                                icon = SettingIcon.Drawable(R.drawable.ic_setting_schedule),
+                                title = stringResource(R.string.loc_background),
+                                subtitle = stringResource(if (hasBackgroundLocation) R.string.loc_background_on else R.string.loc_background_off),
+                                shape = shape,
+                                containerColor = containerColor,
+                                onClick = {
+                                    if (hasBackgroundLocation) {
+                                        context.startActivity(
+                                            Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    } else {
+                                        askBackgroundLocation.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                if (live) {
+                    Text(
+                        text = stringResource(R.string.loc_privacy),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                    )
                 }
             }
 
@@ -897,15 +1015,15 @@ fun SettingsContent(
 
     when (activeDialog) {
         ActiveDialog.BACKGROUND -> SingleChoiceDialog(
-            title = "Widget background",
+            title = stringResource(R.string.widget_background),
             options = Background.entries,
             selected = settings.background,
-            label = { it.label },
+            label = { stringResource(it.label) },
             description = {
                 when (it) {
-                    Background.TRANSPARENT -> "Blends directly with your wallpaper"
-                    Background.BLACK -> "Android Material You theme or custom color"
-                    Background.GLASS -> "Classic frosted tint or glossy beveled glass"
+                    Background.TRANSPARENT -> stringResource(R.string.bg_transparent_desc)
+                    Background.BLACK -> stringResource(R.string.bg_solid_desc)
+                    Background.GLASS -> stringResource(R.string.bg_glass_desc)
                 }
             },
             onSelect = { picked ->
@@ -925,7 +1043,7 @@ fun SettingsContent(
         )
 
         ActiveDialog.SOLID_COLOR -> ColorPickerDialog(
-            title = "Background color",
+            title = stringResource(R.string.background_color),
             initialArgb = settings.solidColor,
             presets = SOLID_COLOR_PRESETS,
             onConfirm = { picked ->
@@ -936,11 +1054,11 @@ fun SettingsContent(
         )
 
         ActiveDialog.GLASS_STYLE -> SingleChoiceDialog(
-            title = "Glass type",
+            title = stringResource(R.string.glass_type),
             options = GlassStyle.entries,
             selected = settings.glassStyle,
-            label = { it.label },
-            description = { it.description },
+            label = { stringResource(it.label) },
+            description = { stringResource(it.description) },
             onSelect = { picked ->
                 onUpdate { it.copy(glassStyle = picked) }
                 activeDialog = null
@@ -949,7 +1067,7 @@ fun SettingsContent(
         )
 
         ActiveDialog.GLASS_COLOR -> ColorPickerDialog(
-            title = "Glass color",
+            title = stringResource(R.string.glass_color),
             initialArgb = settings.glassColor,
             presets = GLASS_COLOR_PRESETS,
             onConfirm = { picked ->
@@ -963,7 +1081,7 @@ fun SettingsContent(
             val lightSurface = GlassBackdrop.isLightSurface(context, settings)
             val themeDot = GlassBackdrop.resolveThemeDotColor(context, lightSurface)
             ColorPickerDialog(
-                title = "Busy dot color",
+                title = stringResource(R.string.busy_dot_color),
                 initialArgb = settings.dotColor,
                 presets = ACCENT_COLOR_PRESETS,
                 themeColor = themeDot,
@@ -981,11 +1099,11 @@ fun SettingsContent(
         }
 
         ActiveDialog.BIRTHDAY_STYLE -> SingleChoiceDialog(
-            title = "Birthday marker",
+            title = stringResource(R.string.birthday_marker),
             options = BirthdayStyle.entries,
             selected = settings.birthdayStyle,
-            label = { it.label },
-            description = { it.description },
+            label = { stringResource(it.label) },
+            description = { stringResource(it.description) },
             onSelect = { picked ->
                 onUpdate { it.copy(birthdayStyle = picked) }
                 activeDialog = null
@@ -997,7 +1115,7 @@ fun SettingsContent(
             val lightSurface = GlassBackdrop.isLightSurface(context, settings)
             val themeBday = GlassBackdrop.resolveThemeBirthdayColor(context, lightSurface)
             ColorPickerDialog(
-                title = "Birthday color",
+                title = stringResource(R.string.birthday_color),
                 initialArgb = settings.birthdayColor,
                 presets = ACCENT_COLOR_PRESETS,
                 themeColor = themeBday,
@@ -1015,11 +1133,11 @@ fun SettingsContent(
         }
 
         ActiveDialog.FLIGHT_STYLE -> SingleChoiceDialog(
-            title = "Flight marker",
+            title = stringResource(R.string.flight_marker),
             options = FlightMarkerStyle.entries,
             selected = settings.flightMarkerStyle,
-            label = { it.label },
-            description = { it.description },
+            label = { stringResource(it.label) },
+            description = { stringResource(it.description) },
             onSelect = { picked ->
                 onUpdate { it.copy(flightMarkerStyle = picked) }
                 activeDialog = null
@@ -1031,7 +1149,7 @@ fun SettingsContent(
             val lightSurface = GlassBackdrop.isLightSurface(context, settings)
             val themeFlight = GlassBackdrop.resolveThemeFlightColor(context, lightSurface)
             ColorPickerDialog(
-                title = "Flight marker color",
+                title = stringResource(R.string.flight_marker_color),
                 initialArgb = settings.flightColor,
                 presets = ACCENT_COLOR_PRESETS,
                 themeColor = themeFlight,
@@ -1064,15 +1182,15 @@ fun SettingsContent(
         )
 
         ActiveDialog.TEMP_UNIT -> SingleChoiceDialog(
-            title = "Temperature unit",
+            title = stringResource(R.string.temp_unit),
             options = TempUnit.entries,
             selected = settings.tempUnit,
-            label = { "${it.label} (${it.symbol})" },
+            label = { stringResource(R.string.fmt_label_paren, stringResource(it.label), it.symbol) },
             description = {
                 when (it) {
-                    TempUnit.CELSIUS -> "Metric standard"
-                    TempUnit.FAHRENHEIT -> "US customary"
-                    TempUnit.KELVIN -> "Absolute thermodynamic scale"
+                    TempUnit.CELSIUS -> stringResource(R.string.temp_celsius_desc)
+                    TempUnit.FAHRENHEIT -> stringResource(R.string.temp_fahrenheit_desc)
+                    TempUnit.KELVIN -> stringResource(R.string.temp_kelvin_desc)
                 }
             },
             onSelect = { picked ->
@@ -1083,11 +1201,11 @@ fun SettingsContent(
         )
 
         ActiveDialog.SUMMARY -> SingleChoiceDialog(
-            title = "Summary length",
+            title = stringResource(R.string.summary_length),
             options = SummaryLength.entries,
             selected = settings.summary,
-            label = { it.label },
-            description = { summaryOptionHint(it) },
+            label = { stringResource(it.label) },
+            description = { stringResource(summaryOptionHint(it)) },
             onSelect = { picked ->
                 onUpdate { it.copy(summary = picked) }
                 activeDialog = null
@@ -1096,11 +1214,11 @@ fun SettingsContent(
         )
 
         ActiveDialog.BRIEF_MODE -> SingleChoiceDialog(
-            title = "Brief",
+            title = stringResource(R.string.brief),
             options = BriefMode.entries,
             selected = settings.briefMode,
-            label = { it.label },
-            description = { it.description },
+            label = { stringResource(it.label) },
+            description = { stringResource(it.description) },
             onSelect = { picked ->
                 onUpdate { it.copy(briefMode = picked) }
                 activeDialog = null
@@ -1109,11 +1227,11 @@ fun SettingsContent(
         )
 
         ActiveDialog.AI_ENGINE -> SingleChoiceDialog(
-            title = "AI engine",
+            title = stringResource(R.string.ai_engine),
             options = AiEngine.entries,
             selected = settings.aiEngine,
-            label = { it.label },
-            description = { it.description },
+            label = { stringResource(it.label) },
+            description = { stringResource(it.description) },
             onSelect = { picked ->
                 onUpdate { it.copy(aiEngine = picked) }   // engine is part of the AI cache key: the refresh regenerates
                 activeDialog = null
@@ -1156,7 +1274,7 @@ fun SettingsContent(
         )
 
         ActiveDialog.REFRESH -> SingleChoiceDialog(
-            title = "Refresh interval",
+            title = stringResource(R.string.refresh_interval),
             options = listOf(1, 3, 6, 24),
             selected = settings.refreshHours,
             label = { refreshDescription(it) },
@@ -1164,6 +1282,36 @@ fun SettingsContent(
             onSelect = { picked ->
                 onUpdate { it.copy(refreshHours = picked) }
                 activeDialog = null
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        ActiveDialog.LOCATION_MODE -> SingleChoiceDialog(
+            title = stringResource(R.string.location_source),
+            options = LocationMode.entries,
+            selected = settings.locationMode,
+            label = { stringResource(it.label) },
+            description = { stringResource(it.description) },
+            onSelect = { picked ->
+                activeDialog = null
+                when {
+                    picked == LocationMode.MANUAL -> onUpdate { it.copy(locationMode = LocationMode.MANUAL) }
+                    DeviceLocation.hasPermission(context) -> onUpdate { it.copy(locationMode = LocationMode.LIVE) }
+                    else -> askLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        ActiveDialog.LANGUAGE -> SingleChoiceDialog(
+            title = stringResource(R.string.language),
+            options = AppLanguage.entries,
+            selected = settings.language,
+            label = { languageLabel(it) },
+            description = { if (it == AppLanguage.SYSTEM) stringResource(R.string.lang_follow_phone_desc) else null },
+            onSelect = { picked ->
+                activeDialog = null
+                if (picked != settings.language) changeLanguage { it.copy(language = picked) }
             },
             onDismiss = { activeDialog = null },
         )
@@ -1332,12 +1480,10 @@ private fun CloudPrivacyNote(shape: Shape, containerColor: Color, dark: Boolean)
             Icon(Icons.Rounded.Warning, contentDescription = null, tint = warn)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
-                Text("Privacy", style = MaterialTheme.typography.bodyLarge, color = warn)
+                Text(stringResource(R.string.privacy), style = MaterialTheme.typography.bodyLarge, color = warn)
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "Cloud summaries send the titles and dates of your next upcoming calendar events to Google's " +
-                        "Gemini API. On AI Studio's free tier, Google may use that content to improve its products. " +
-                        "Choose On-device to keep everything on this phone.",
+                    stringResource(R.string.privacy_cloud),
                     style = MaterialTheme.typography.bodyMedium,
                     color = warn,
                 )
@@ -1515,21 +1661,21 @@ private fun CalendarAccessBanner(onGrant: () -> Unit) {
                 )
                 Spacer(Modifier.width(12.dp))
                 Text(
-                    text = "Calendar access needed",
+                    text = stringResource(R.string.calendar_needed),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Allow read-only calendar access so the widget can show upcoming events and your 30-day dot grid.",
+                text = stringResource(R.string.calendar_needed_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
             Spacer(Modifier.height(14.dp))
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                 Button(onClick = onGrant) {
-                    Text("Allow access")
+                    Text(stringResource(R.string.action_allow_access))
                 }
             }
         }
@@ -1552,11 +1698,12 @@ private fun SettingsFooter(lastSyncedAt: Long) {
         )
         val syncText = if (lastSyncedAt > 0L) {
             val formatted = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+                .withLocale(LocalConfiguration.current.locales[0])
                 .withZone(ZoneId.systemDefault())
                 .format(Instant.ofEpochMilli(lastSyncedAt))
-            "Last refreshed at $formatted. Opening this screen or tapping refresh updates the widget immediately."
+            stringResource(R.string.footer_last_refreshed, formatted)
         } else {
-            "Opening this screen or tapping refresh updates the widget immediately."
+            stringResource(R.string.footer_refresh_hint)
         }
         Text(
             text = syncText,
@@ -1564,7 +1711,7 @@ private fun SettingsFooter(lastSyncedAt: Long) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            text = "Summaries use Gemini Nano on this device by default, or your own Google AI Studio model if you choose, and fall back to your calendar automatically.",
+            text = stringResource(R.string.footer_ai),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1576,8 +1723,8 @@ private fun <T> SingleChoiceDialog(
     title: String,
     options: List<T>,
     selected: T,
-    label: (T) -> String,
-    description: (T) -> String?,
+    label: @Composable (T) -> String,
+    description: @Composable (T) -> String?,
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1622,7 +1769,7 @@ private fun <T> SingleChoiceDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         },
     )
@@ -1644,13 +1791,13 @@ private fun LocationDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Weather location") },
+        title = { Text(stringResource(R.string.sec_location)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Place name") },
+                    label = { Text(stringResource(R.string.place_name)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     modifier = Modifier.fillMaxWidth(),
@@ -1659,11 +1806,11 @@ private fun LocationDialog(
                     OutlinedTextField(
                         value = latText,
                         onValueChange = { latText = it },
-                        label = { Text("Latitude") },
+                        label = { Text(stringResource(R.string.latitude)) },
                         singleLine = true,
                         isError = latText.isNotBlank() && lat == null,
                         supportingText = if (latText.isNotBlank() && lat == null) {
-                            { Text("−90 to 90") }
+                            { Text(stringResource(R.string.latitude_range)) }
                         } else {
                             null
                         },
@@ -1673,11 +1820,11 @@ private fun LocationDialog(
                     OutlinedTextField(
                         value = lonText,
                         onValueChange = { lonText = it },
-                        label = { Text("Longitude") },
+                        label = { Text(stringResource(R.string.longitude)) },
                         singleLine = true,
                         isError = lonText.isNotBlank() && lon == null,
                         supportingText = if (lonText.isNotBlank() && lon == null) {
-                            { Text("−180 to 180") }
+                            { Text(stringResource(R.string.longitude_range)) }
                         } else {
                             null
                         },
@@ -1688,14 +1835,14 @@ private fun LocationDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
         confirmButton = {
             FilledTonalButton(
                 onClick = { if (lat != null && lon != null) onSave(name.trim(), lat, lon) },
                 enabled = canSave,
             ) {
-                Text("Save")
+                Text(stringResource(R.string.action_save))
             }
         },
     )
@@ -1719,11 +1866,11 @@ private fun FlightApiKeyDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Live flight status (BYOK)") },
+        title = { Text(stringResource(R.string.live_flight)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Encrypted in Android Keystore. Only your public flight number is queried within 3 hours of departure for delays, gates, and live status.",
+                    text = stringResource(R.string.flight_dialog_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1751,7 +1898,7 @@ private fun FlightApiKeyDialog(
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = option.hint,
+                                    text = stringResource(option.hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1764,15 +1911,15 @@ private fun FlightApiKeyDialog(
                     onValueChange = { keyInput = it },
                     label = {
                         Text(
-                            if (hasExistingKey) "Replace ${provider.label} key ($existingHint)"
-                            else "${provider.label} API key",
+                            if (hasExistingKey) stringResource(R.string.flight_key_replace, provider.label, existingHint.orEmpty())
+                            else stringResource(R.string.flight_key_new, provider.label),
                         )
                     },
                     singleLine = true,
                     visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         TextButton(onClick = { reveal = !reveal }) {
-                            Text(if (reveal) "Hide" else "Show")
+                            Text(stringResource(if (reveal) R.string.action_hide else R.string.action_show))
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -1782,9 +1929,9 @@ private fun FlightApiKeyDialog(
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (hasExistingKey) {
-                    TextButton(onClick = { onRemove(provider) }) { Text("Remove") }
+                    TextButton(onClick = { onRemove(provider) }) { Text(stringResource(R.string.action_remove)) }
                 }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
             }
         },
         confirmButton = {
@@ -1792,38 +1939,103 @@ private fun FlightApiKeyDialog(
                 onClick = { onSave(provider, cleanKey.takeIf { it.isNotEmpty() }) },
                 enabled = canSave,
             ) {
-                Text("Save")
+                Text(stringResource(R.string.action_save))
             }
         },
     )
 }
 
-private fun backgroundSummary(settings: Settings, glassAmount: Float): String = when (settings.background) {
-    Background.TRANSPARENT -> "Transparent"
-    Background.BLACK -> if (settings.solidUseTheme) {
-        "Solid color · Android theme (${settings.solidThemeTone.label})"
-    } else {
-        "Solid color · ${GlassBackdrop.formatHex(settings.solidColor)}"
+/** "Deutsch", "English", or "Follow phone (Français)": language names are shown in their own language. */
+@Composable
+private fun languageLabel(language: AppLanguage): String = when (val tag = language.tag) {
+    null -> stringResource(R.string.lang_follow_phone_value, Lang.nativeName(Lang.systemLocale()))
+    else -> Lang.nativeName(Locale.forLanguageTag(tag))
+}
+
+/** Yellow note when the phone's language has no Dayline translation: offer AI summaries in it, or a language. */
+@Composable
+private fun UnsupportedLanguageNote(
+    phoneLanguage: String,
+    aiInPhoneLanguage: Boolean,
+    shape: Shape,
+    containerColor: Color,
+    dark: Boolean,
+    onAiInPhoneLanguage: (Boolean) -> Unit,
+    onChoose: () -> Unit,
+) {
+    val warn = if (dark) Color(0xFFFFD54F) else Color(0xFF7A5C00)
+    Surface(shape = shape, color = containerColor, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(Icons.Rounded.Warning, contentDescription = null, tint = warn)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.lang_unsupported_title, phoneLanguage), style = MaterialTheme.typography.bodyLarge, color = warn)
+                    Spacer(Modifier.height(2.dp))
+                    Text(stringResource(R.string.lang_unsupported_body, phoneLanguage), style = MaterialTheme.typography.bodyMedium, color = warn)
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .toggleable(value = aiInPhoneLanguage, role = Role.Switch, onValueChange = onAiInPhoneLanguage)
+                    .padding(start = 40.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.lang_ai_in_phone_language, phoneLanguage), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        stringResource(R.string.lang_ai_in_phone_language_sub),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(checked = aiInPhoneLanguage, onCheckedChange = null)
+            }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                TextButton(onClick = onChoose) { Text(stringResource(R.string.lang_choose)) }
+            }
+        }
     }
-    Background.GLASS -> "Tinted glass · ${settings.glassStyle.label} (${(glassAmount * 100).roundToInt()}%)"
 }
 
-private fun summaryDescription(summary: SummaryLength): String = when (summary) {
-    SummaryLength.OFF -> "Off"
-    SummaryLength.ONE -> "One line · next upcoming item"
-    SummaryLength.COMPACT -> "Compact · up to 3 items"
-    SummaryLength.FULL -> "Full · up to 6 items"
+@Composable
+private fun labelDesc(@StringRes label: Int, @StringRes description: Int): String =
+    stringResource(R.string.fmt_label_desc, stringResource(label), stringResource(description))
+
+@Composable
+private fun backgroundSummary(settings: Settings, glassAmount: Float): String = when (settings.background) {
+    Background.TRANSPARENT -> stringResource(R.string.bg_transparent)
+    Background.BLACK -> if (settings.solidUseTheme) {
+        stringResource(R.string.bg_summary_solid_theme, stringResource(settings.solidThemeTone.label))
+    } else {
+        stringResource(R.string.bg_summary_solid_custom, GlassBackdrop.formatHex(settings.solidColor))
+    }
+    Background.GLASS -> stringResource(R.string.bg_summary_glass, stringResource(settings.glassStyle.label), (glassAmount * 100).roundToInt())
 }
 
-private fun summaryOptionHint(summary: SummaryLength): String = when (summary) {
-    SummaryLength.OFF -> "Hide the outlook paragraph"
-    SummaryLength.ONE -> "Next upcoming item only"
-    SummaryLength.COMPACT -> "Up to 3 upcoming items"
-    SummaryLength.FULL -> "Up to 6 upcoming items"
+@StringRes
+private fun summaryDescription(summary: SummaryLength): Int = when (summary) {
+    SummaryLength.OFF -> R.string.summary_desc_off
+    SummaryLength.ONE -> R.string.summary_desc_one
+    SummaryLength.COMPACT -> R.string.summary_desc_compact
+    SummaryLength.FULL -> R.string.summary_desc_full
 }
 
+@StringRes
+private fun summaryOptionHint(summary: SummaryLength): Int = when (summary) {
+    SummaryLength.OFF -> R.string.summary_hint_off
+    SummaryLength.ONE -> R.string.summary_hint_one
+    SummaryLength.COMPACT -> R.string.summary_hint_compact
+    SummaryLength.FULL -> R.string.summary_hint_full
+}
+
+@Composable
 private fun refreshDescription(hours: Int): String = when (hours) {
-    1 -> "Every hour"
-    24 -> "Daily"
-    else -> "Every $hours hours"
+    1 -> stringResource(R.string.refresh_hourly)
+    24 -> stringResource(R.string.refresh_daily)
+    else -> stringResource(R.string.refresh_every_hours, hours)
 }

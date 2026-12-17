@@ -38,6 +38,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.daybrief.data.CloudBrief
 import dev.daybrief.data.CloudModel
+import dev.daybrief.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 
 /** Add, replace or remove the Google AI Studio (Gemini API) key. */
 @Composable
@@ -53,23 +56,22 @@ fun GeminiKeyDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Google AI Studio key") },
+        title = { Text(stringResource(R.string.ai_studio_key)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Create a free key at aistudio.google.com/apikey. It is encrypted in Android Keystore and sent " +
-                        "only to Google's Gemini API, with your next upcoming event titles and dates, to write the outlook.",
+                    stringResource(R.string.gemini_key_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
                     value = keyInput,
                     onValueChange = { keyInput = it },
-                    label = { Text(if (existingHint != null) "Replace key ($existingHint)" else "API key") },
+                    label = { Text(if (existingHint != null) stringResource(R.string.key_replace, existingHint) else stringResource(R.string.api_key)) },
                     singleLine = true,
                     visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
-                        TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Hide" else "Show") }
+                        TextButton(onClick = { reveal = !reveal }) { Text(stringResource(if (reveal) R.string.action_hide else R.string.action_show)) }
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -77,12 +79,12 @@ fun GeminiKeyDialog(
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (existingHint != null) TextButton(onClick = onRemove) { Text("Remove") }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                if (existingHint != null) TextButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
             }
         },
         confirmButton = {
-            FilledTonalButton(onClick = { onSave(cleanKey) }, enabled = cleanKey.length >= 20) { Text("Save") }
+            FilledTonalButton(onClick = { onSave(cleanKey) }, enabled = cleanKey.length >= 20) { Text(stringResource(R.string.action_save)) }
         },
     )
 }
@@ -102,42 +104,42 @@ fun GeminiModelDialog(
     var models by remember { mutableStateOf<List<CloudModel>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
+    val res = LocalContext.current.resources
 
     LaunchedEffect(apiKey, attempt) {
         models = null
         error = null
         runCatching { CloudBrief.listModels(apiKey) }
             .onSuccess { models = it }
-            .onFailure { error = CloudBrief.describe(it).first }
+            .onFailure { error = CloudBrief.describe(res, it).first }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Cloud model") },
+        title = { Text(stringResource(R.string.cloud_model)) },
         text = {
             val list = models
             when {
                 error != null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Couldn't load models: $error", style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { attempt++ }) { Text("Retry") }
+                    Text(stringResource(R.string.models_load_failed, error.orEmpty()), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.action_retry)) }
                 }
                 list == null -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
                 list.isEmpty() -> Text(
-                    "This key has no Gemini text models available right now.",
+                    stringResource(R.string.models_none),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "Live list from Google, filtered to text models that can write the brief. " +
-                            "Auto-updating models keep working when Google retires versions.",
+                        stringResource(R.string.models_intro),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (selected.isNotBlank() && list.none { it.id == selected }) {
                         Text(
-                            "Your current model ($selected) is no longer offered; pick another.",
+                            stringResource(R.string.model_gone, selected),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -158,7 +160,7 @@ fun GeminiModelDialog(
                                 Column {
                                     Text(m.displayName, style = MaterialTheme.typography.bodyMedium)
                                     Text(
-                                        "${m.tier.label} · ${m.id}",
+                                        stringResource(R.string.fmt_label_desc, stringResource(m.tier.label), m.id),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -169,6 +171,6 @@ fun GeminiModelDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
     )
 }

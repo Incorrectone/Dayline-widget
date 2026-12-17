@@ -66,9 +66,11 @@ object AiBrief {
         }
     }
 
-    /** Which engine/model produced a summary: part of the cache key, so switching either regenerates. */
-    fun engineTag(st: Settings): String =
-        if (st.aiEngine == AiEngine.ON_DEVICE) st.aiEngine.name else "${st.aiEngine.name}:${st.cloudModel}"
+    /** Which engine/model/language produced a summary: part of the cache key, so switching any regenerates. */
+    fun engineTag(st: Settings): String {
+        val engine = if (st.aiEngine == AiEngine.ON_DEVICE) st.aiEngine.name else "${st.aiEngine.name}:${st.cloudModel}"
+        return engine + ":" + Lang.aiLocale(st).toLanguageTag()
+    }
 
     /** Stable fingerprint of the inputs to avoid redundant AI inferences across widget redraws. */
     fun inputKey(
@@ -142,7 +144,8 @@ object AiBrief {
         zone: ZoneId,
         locale: Locale,
     ): Pair<String, Int>? {
-        val dayFmt = DateTimeFormatter.ofPattern("d MMM", locale)
+        // Dates in the prompt stay in English like the examples; the output language is set by the instruction.
+        val dayFmt = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
         val lines = upcoming.joinToString("\n") { e ->
             val start = Brief.dayOf(e, zone)
             val tag = when {
@@ -182,12 +185,21 @@ object AiBrief {
             appendLine("Output: Dentist 20 Dec, Mumbai flight 21 Dec.")
             appendLine()
             appendLine("Constraint: $constraint")
+            if (locale.language != "en") {
+                // Event titles are the person's own words: only the connecting words change language.
+                val language = locale.getDisplayLanguage(Locale.ENGLISH)
+                appendLine(
+                    "Language: write the output in $language, including dates and month names. " +
+                        "Keep every event title exactly as written; do not translate it.",
+                )
+            }
             appendLine("<events>")
             appendLine(lines)
             appendLine("</events>")
             append("Output:")
         }
-        return prompt to maxTokens
+        // Most languages need more tokens than English for the same sentence.
+        return prompt to (if (locale.language != "en") maxTokens * 3 / 2 else maxTokens)
     }
 
     internal fun upcomingEvents(

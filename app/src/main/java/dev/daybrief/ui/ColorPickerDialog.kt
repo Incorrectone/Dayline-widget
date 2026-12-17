@@ -74,58 +74,59 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 import android.graphics.Color as AColor
+import androidx.compose.ui.res.stringResource
 
-data class ColorPreset(val name: String, val argb: Int)
+data class ColorPreset(@androidx.annotation.StringRes val name: Int, val argb: Int)
 
 val SOLID_COLOR_PRESETS = listOf(
-    ColorPreset("Pure Black", 0xFF000000.toInt()),
-    ColorPreset("Obsidian", 0xFF101418.toInt()),
-    ColorPreset("Charcoal", 0xFF1E2229.toInt()),
-    ColorPreset("Midnight", 0xFF0F1B33.toInt()),
-    ColorPreset("Deep Forest", 0xFF0D241C.toInt()),
-    ColorPreset("Deep Teal", 0xFF0E2429.toInt()),
-    ColorPreset("Deep Plum", 0xFF22152E.toInt()),
-    ColorPreset("Burgundy", 0xFF2B1219.toInt()),
-    ColorPreset("Espresso", 0xFF241A14.toInt()),
-    ColorPreset("Slate", 0xFF2D333B.toInt()),
-    ColorPreset("Soft Mist", 0xFFE8EDF2.toInt()),
-    ColorPreset("Warm Paper", 0xFFF3EFE6.toInt()),
+    ColorPreset(R.string.color_pure_black, 0xFF000000.toInt()),
+    ColorPreset(R.string.color_obsidian, 0xFF101418.toInt()),
+    ColorPreset(R.string.color_charcoal, 0xFF1E2229.toInt()),
+    ColorPreset(R.string.color_midnight, 0xFF0F1B33.toInt()),
+    ColorPreset(R.string.color_deep_forest, 0xFF0D241C.toInt()),
+    ColorPreset(R.string.color_deep_teal, 0xFF0E2429.toInt()),
+    ColorPreset(R.string.color_deep_plum, 0xFF22152E.toInt()),
+    ColorPreset(R.string.color_burgundy, 0xFF2B1219.toInt()),
+    ColorPreset(R.string.color_espresso, 0xFF241A14.toInt()),
+    ColorPreset(R.string.color_slate, 0xFF2D333B.toInt()),
+    ColorPreset(R.string.color_soft_mist, 0xFFE8EDF2.toInt()),
+    ColorPreset(R.string.color_warm_paper, 0xFFF3EFE6.toInt()),
 )
 
 val GLASS_COLOR_PRESETS = listOf(
-    ColorPreset("Dark Slate", 0xFF101418.toInt()),
-    ColorPreset("Pure Black", 0xFF000000.toInt()),
-    ColorPreset("Frosted White", 0xFFFFFFFF.toInt()),
-    ColorPreset("Ice Blue", 0xFF7EB8F0.toInt()),
-    ColorPreset("Mint Glass", 0xFFA9F0D0.toInt()),
-    ColorPreset("Deep Ocean", 0xFF0F2942.toInt()),
-    ColorPreset("Emerald", 0xFF0B3B2D.toInt()),
-    ColorPreset("Indigo", 0xFF1E1B4B.toInt()),
-    ColorPreset("Amethyst", 0xFF3B1D5E.toInt()),
-    ColorPreset("Rose Tint", 0xFF4A1D35.toInt()),
-    ColorPreset("Amber Smoke", 0xFF3D2612.toInt()),
-    ColorPreset("Graphite", 0xFF2B303A.toInt()),
+    ColorPreset(R.string.color_dark_slate, 0xFF101418.toInt()),
+    ColorPreset(R.string.color_pure_black, 0xFF000000.toInt()),
+    ColorPreset(R.string.color_frosted_white, 0xFFFFFFFF.toInt()),
+    ColorPreset(R.string.color_ice_blue, 0xFF7EB8F0.toInt()),
+    ColorPreset(R.string.color_mint_glass, 0xFFA9F0D0.toInt()),
+    ColorPreset(R.string.color_deep_ocean, 0xFF0F2942.toInt()),
+    ColorPreset(R.string.color_emerald, 0xFF0B3B2D.toInt()),
+    ColorPreset(R.string.color_indigo, 0xFF1E1B4B.toInt()),
+    ColorPreset(R.string.color_amethyst, 0xFF3B1D5E.toInt()),
+    ColorPreset(R.string.color_rose_tint, 0xFF4A1D35.toInt()),
+    ColorPreset(R.string.color_amber_smoke, 0xFF3D2612.toInt()),
+    ColorPreset(R.string.color_graphite, 0xFF2B303A.toInt()),
 )
 
 val ACCENT_COLOR_PRESETS = listOf(
-    ColorPreset("Mint", 0xFFA9F0D0.toInt()),
-    ColorPreset("Rose", 0xFFFFB4C8.toInt()),
-    ColorPreset("Coral", 0xFFFFB4A2.toInt()),
-    ColorPreset("Gold", 0xFFFFD166.toInt()),
-    ColorPreset("Sky", 0xFF8EC5FC.toInt()),
-    ColorPreset("Lavender", 0xFFD0BCFF.toInt()),
-    ColorPreset("Aqua", 0xFF7CE8E1.toInt()),
-    ColorPreset("Lime", 0xFFC5E86C.toInt()),
-    ColorPreset("Tangerine", 0xFFFFAB76.toInt()),
-    ColorPreset("Periwinkle", 0xFFA5B4FC.toInt()),
-    ColorPreset("Ruby", 0xFFF28B82.toInt()),
-    ColorPreset("White", 0xFFFFFFFF.toInt()),
+    ColorPreset(R.string.color_mint, 0xFFA9F0D0.toInt()),
+    ColorPreset(R.string.color_rose, 0xFFFFB4C8.toInt()),
+    ColorPreset(R.string.color_coral, 0xFFFFB4A2.toInt()),
+    ColorPreset(R.string.color_gold, 0xFFFFD166.toInt()),
+    ColorPreset(R.string.color_sky, 0xFF8EC5FC.toInt()),
+    ColorPreset(R.string.color_lavender, 0xFFD0BCFF.toInt()),
+    ColorPreset(R.string.color_aqua, 0xFF7CE8E1.toInt()),
+    ColorPreset(R.string.color_lime, 0xFFC5E86C.toInt()),
+    ColorPreset(R.string.color_tangerine, 0xFFFFAB76.toInt()),
+    ColorPreset(R.string.color_periwinkle, 0xFFA5B4FC.toInt()),
+    ColorPreset(R.string.color_ruby, 0xFFF28B82.toInt()),
+    ColorPreset(R.string.color_white, 0xFFFFFFFF.toInt()),
 )
 
-fun presetNameOrHex(argb: Int, presets: List<ColorPreset>): String {
+fun presetNameOrHex(context: android.content.Context, argb: Int, presets: List<ColorPreset>): String {
     val opaque = argb or 0xFF000000.toInt()
     val match = presets.firstOrNull { (it.argb or 0xFF000000.toInt()) == opaque }
-    return if (match != null) "${match.name} · ${GlassBackdrop.formatHex(opaque)}" else GlassBackdrop.formatHex(opaque)
+    return if (match != null) "${context.getString(match.name)} · ${GlassBackdrop.formatHex(opaque)}" else GlassBackdrop.formatHex(opaque)
 }
 
 @Composable
@@ -155,8 +156,9 @@ fun BackgroundPreviewCard(
     val lightSurface = palette.ink.luminance() < 0.5f
     val projected = palette.projectedGlass
     val today = remember { LocalDate.now() }
-    val locale = remember { Locale.getDefault() }
-    val monthText = remember(today) { DateTimeFormatter.ofPattern("MMM", locale).format(today) }
+    val l = remember(context) { dev.daybrief.data.L10n(context.resources, context.resources.configuration.locales[0]) }
+    val locale = l.locale
+    val monthText = remember(today) { DateTimeFormatter.ofPattern("LLL", locale).format(today) }
     val shortDay = remember(today) { DateTimeFormatter.ofPattern("EEE", locale).format(today) }
     val fullDay = remember(today) { DateTimeFormatter.ofPattern("EEEE", locale).format(today) }
 
@@ -223,9 +225,9 @@ fun BackgroundPreviewCard(
         TempUnit.KELVIN -> "283 K"
     }
     val sampleRange = when (previewSettings.tempUnit) {
-        TempUnit.CELSIUS -> "Clear · 20° / 9°"
-        TempUnit.FAHRENHEIT -> "Clear · 68° / 48°"
-        TempUnit.KELVIN -> "Clear · 293 / 282 K"
+        TempUnit.CELSIUS -> l.s(R.string.sky_clear) + " · 20° / 9°"
+        TempUnit.FAHRENHEIT -> l.s(R.string.sky_clear) + " · 68° / 48°"
+        TempUnit.KELVIN -> l.s(R.string.sky_clear) + " · 293 / 282 K"
     }
 
     // Representative 30-day sample (2x15 grid matching WideThinLayout).
@@ -445,7 +447,7 @@ fun BackgroundPreviewCard(
                     Spacer(Modifier.height(5.dp))
                     if (previewSettings.showDots) {
                         Text(
-                            "9 busy days ahead",
+                            l.q(R.plurals.busy_days_ahead, 9, 9),
                             color = palette.accent,
                             style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, platformStyle = noPad),
                             maxLines = 1,
@@ -580,7 +582,7 @@ fun BackgroundPreviewCard(
                                             )
                                         }
                                         Text(
-                                            "SOON",
+                                            l.s(R.string.flight_soon),
                                             color = flightAccent,
                                             style = TextStyle(fontSize = 8.sp, fontWeight = FontWeight.Bold, platformStyle = noPad),
                                             maxLines = 1,
@@ -595,7 +597,7 @@ fun BackgroundPreviewCard(
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    "FZ-442 Flight",
+                                    l.s(R.string.preview_flight_title),
                                     color = palette.ink,
                                     style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Bold, platformStyle = noPad),
                                     maxLines = 1,
@@ -603,7 +605,7 @@ fun BackgroundPreviewCard(
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    "Departs 06:00 · in 1 h 42 min",
+                                    l.s(R.string.flight_departs, "06:00") + " · " + l.s(R.string.in_hours_minutes, 1, 42),
                                     color = palette.soft,
                                     style = TextStyle(fontSize = 9.5.sp, platformStyle = noPad),
                                     maxLines = 1,
@@ -623,7 +625,7 @@ fun BackgroundPreviewCard(
                                 modifier = Modifier.size(9.dp),
                             )
                             Text(
-                                "8 upcoming",
+                                l.q(R.plurals.upcoming_count, 8, 8),
                                 color = palette.soft.copy(alpha = 0.78f),
                                 style = TextStyle(fontSize = 8.5.sp, fontWeight = FontWeight.Medium, platformStyle = noPad),
                                 maxLines = 1,
@@ -637,7 +639,7 @@ fun BackgroundPreviewCard(
                     ) {
                         if (previewSettings.summary != SummaryLength.OFF) {
                             Text(
-                                "Training next week and weekend plans ahead.",
+                                l.s(R.string.preview_outlook),
                                 color = palette.soft,
                                 style = TextStyle(fontSize = 10.sp, lineHeight = 13.sp, platformStyle = noPad),
                                 maxLines = 2,
@@ -646,7 +648,7 @@ fun BackgroundPreviewCard(
                             Spacer(Modifier.height(5.dp))
                         }
                         Text(
-                            "Team Sync at 10:00; +2",
+                            l.q(R.plurals.headline_more, 2, l.s(R.string.headline_at, l.s(R.string.preview_headline_event), "10:00"), 2),
                             color = palette.ink,
                             style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, platformStyle = noPad),
                             maxLines = 1,
@@ -667,7 +669,7 @@ fun BackgroundPreviewCard(
                             Spacer(Modifier.width(5.dp))
                             Column {
                                 Text(
-                                    "Design Review",
+                                    l.s(R.string.preview_event),
                                     color = palette.ink,
                                     style = TextStyle(fontSize = 10.sp, platformStyle = noPad),
                                     maxLines = 1,
@@ -697,7 +699,7 @@ fun ThemeToneDialog(
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Android theme color") },
+        title = { Text(stringResource(R.string.android_theme_color)) },
         text = {
             Column(Modifier.selectableGroup()) {
                 ThemeTone.entries.forEach { tone ->
@@ -721,12 +723,12 @@ fun ThemeToneDialog(
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = tone.label,
+                                text = stringResource(tone.label),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = tone.description,
+                                text = stringResource(tone.description),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -736,7 +738,7 @@ fun ThemeToneDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }
@@ -802,13 +804,13 @@ fun ColorPickerDialog(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = "Use Android theme",
+                                text = stringResource(R.string.use_android_theme),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "Dynamic Material You color",
+                                text = stringResource(R.string.dynamic_color),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -869,7 +871,7 @@ fun ColorPickerDialog(
                                     if (selected) {
                                         Icon(
                                             imageVector = Icons.Rounded.Check,
-                                            contentDescription = preset.name,
+                                            contentDescription = stringResource(preset.name),
                                             tint = checkTint,
                                             modifier = Modifier.size(18.dp),
                                         )
@@ -882,7 +884,7 @@ fun ColorPickerDialog(
 
                 // Custom HSV sliders
                 HsvSliderRow(
-                    label = "Hue",
+                    label = stringResource(R.string.hue),
                     valueText = "${hue.roundToInt()}°",
                     value = hue,
                     valueRange = 0f..360f,
@@ -892,7 +894,7 @@ fun ColorPickerDialog(
                     },
                 )
                 HsvSliderRow(
-                    label = "Saturation",
+                    label = stringResource(R.string.saturation),
                     valueText = "${(sat * 100).roundToInt()}%",
                     value = sat,
                     valueRange = 0f..1f,
@@ -902,7 +904,7 @@ fun ColorPickerDialog(
                     },
                 )
                 HsvSliderRow(
-                    label = "Brightness",
+                    label = stringResource(R.string.brightness),
                     valueText = "${(value * 100).roundToInt()}%",
                     value = value,
                     valueRange = 0f..1f,
@@ -929,7 +931,7 @@ fun ColorPickerDialog(
                             }
                         }
                     },
-                    label = { Text("Hex color") },
+                    label = { Text(stringResource(R.string.hex_color)) },
                     singleLine = true,
                     isError = hexInput.isNotBlank() && !hexValid,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
@@ -938,11 +940,11 @@ fun ColorPickerDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
         confirmButton = {
             FilledTonalButton(onClick = { onConfirm(currentArgb) }) {
-                Text("Apply")
+                Text(stringResource(R.string.action_apply))
             }
         },
     )

@@ -1,6 +1,8 @@
 package dev.daybrief.data
 
 import android.content.Context
+import androidx.annotation.StringRes
+import dev.daybrief.R
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
@@ -51,68 +53,89 @@ data class Settings(
     val summary: SummaryLength = SummaryLength.COMPACT,
     val briefMode: BriefMode = BriefMode.SCROLL,
     val dotsBeside: Boolean = true,      // brief Off: the 30-day grid takes the right side, weather fills the left
-    val placeName: String = "Madanpur Khadar",
-    val lat: Double = 28.53,
-    val lon: Double = 77.30,
-)
+    val language: AppLanguage = AppLanguage.SYSTEM,
+    val aiInPhoneLanguage: Boolean = false, // phone language Dayline has no text for: write only the AI outlook in it
+    val locationMode: LocationMode = LocationMode.MANUAL,
+    val placeName: String = "Times Square",   // neutral default until the person sets a place or turns on Live
+    val lat: Double = 40.76,
+    val lon: Double = -73.99,
+    // Last Live-location fix, kept apart so switching back to Manual restores the typed place.
+    val liveLat: Double? = null,
+    val liveLon: Double? = null,
+    val livePlace: String = "",
+) {
+    private val usingLive get() = locationMode == LocationMode.LIVE && liveLat != null && liveLon != null
 
-enum class Background(val label: String) {
-    TRANSPARENT("Transparent"),
-    BLACK("Solid color"),
-    GLASS("Tinted glass"),
+    /** Where the weather is for: the Live fix when Live is on and has one, otherwise the manual place. */
+    val weatherLat: Double get() = if (usingLive) liveLat!! else lat
+    val weatherLon: Double get() = if (usingLive) liveLon!! else lon
+    val weatherPlace: String get() = if (usingLive) livePlace else placeName
 }
 
-enum class GlassStyle(val label: String, val description: String) {
-    CLASSIC("Classic", "Clean translucent tint — fast and lightweight"),
-    LIQUID("Glossy Glass", "Curved glass bevel, corner sheen, and raised elements"),
+enum class Background(@StringRes val label: Int) {
+    TRANSPARENT(R.string.bg_transparent),
+    BLACK(R.string.bg_solid),
+    GLASS(R.string.bg_glass),
 }
 
-enum class ThemeTone(val label: String, val description: String) {
-    SURFACE("Surface", "Neutral wallpaper-tinted card"),
-    PRIMARY("Primary", "Accent container from your wallpaper"),
-    SECONDARY("Secondary", "Muted secondary accent tone"),
-    TERTIARY("Tertiary", "Complementary accent tone"),
+enum class GlassStyle(@StringRes val label: Int, @StringRes val description: Int) {
+    CLASSIC(R.string.glass_classic, R.string.glass_classic_desc),
+    LIQUID(R.string.glass_glossy, R.string.glass_glossy_desc),
 }
 
-enum class BirthdayStyle(val label: String, val description: String) {
-    CAKE("Cake icon", "Show a small cake on birthday dates"),
-    DOT("Simple dot", "Show a regular busy dot on birthday dates"),
+enum class ThemeTone(@StringRes val label: Int, @StringRes val description: Int) {
+    SURFACE(R.string.tone_surface, R.string.tone_surface_desc),
+    PRIMARY(R.string.tone_primary, R.string.tone_primary_desc),
+    SECONDARY(R.string.tone_secondary, R.string.tone_secondary_desc),
+    TERTIARY(R.string.tone_tertiary, R.string.tone_tertiary_desc),
 }
 
-enum class FlightMarkerStyle(val label: String, val description: String) {
-    PLANE("Plane icon", "Show a small plane on flight dates"),
-    DOT("Simple dot", "Show a regular busy dot on flight dates"),
+enum class BirthdayStyle(@StringRes val label: Int, @StringRes val description: Int) {
+    CAKE(R.string.marker_cake, R.string.marker_cake_desc),
+    DOT(R.string.marker_dot, R.string.marker_dot_birthday_desc),
 }
 
-enum class FlightProvider(val label: String, val hint: String) {
-    AVIATIONSTACK("Aviationstack", "aviationstack.com · 100 free req/mo, direct signup"),
-    AERODATABOX("AeroDataBox", "via RapidAPI · free monthly tier, date-aware"),
-    AIRLABS("AirLabs", "airlabs.co · for existing API keys"),
+enum class FlightMarkerStyle(@StringRes val label: Int, @StringRes val description: Int) {
+    PLANE(R.string.marker_plane, R.string.marker_plane_desc),
+    DOT(R.string.marker_dot, R.string.marker_dot_flight_desc),
 }
 
-enum class TempUnit(val label: String, val symbol: String) {
-    CELSIUS("Celsius", "°C"),
-    FAHRENHEIT("Fahrenheit", "°F"),
-    KELVIN("Kelvin", "K"),
+/** Provider names are brands and stay untranslated; the hint is translated. */
+enum class FlightProvider(val label: String, @StringRes val hint: Int) {
+    AVIATIONSTACK("Aviationstack", R.string.provider_aviationstack_hint),
+    AERODATABOX("AeroDataBox", R.string.provider_aerodatabox_hint),
+    AIRLABS("AirLabs", R.string.provider_airlabs_hint),
 }
 
-enum class AiEngine(val label: String, val description: String) {
-    ON_DEVICE("On-device", "Gemini Nano only · nothing leaves the phone"),
-    AUTO("On-device, cloud fallback", "Gemini Nano; your AI Studio model when Nano is unavailable"),
-    CLOUD("Google AI Studio", "Your AI Studio model · sends upcoming event titles and dates to Google"),
+enum class TempUnit(@StringRes val label: Int, val symbol: String) {
+    CELSIUS(R.string.unit_celsius, "°C"),
+    FAHRENHEIT(R.string.unit_fahrenheit, "°F"),
+    KELVIN(R.string.unit_kelvin, "K"),
 }
 
-enum class BriefMode(val label: String, val description: String) {
-    SCROLL("Scrollable", "Outlook, headline and every upcoming event; scroll for more"),
-    SHORT("Short", "Fits without scrolling: outlook, headline and the next events"),
-    OFF("Off", "No brief: date, weather and the 30-day dots fill the widget"),
+enum class AiEngine(@StringRes val label: Int, @StringRes val description: Int) {
+    ON_DEVICE(R.string.engine_on_device, R.string.engine_on_device_desc),
+    AUTO(R.string.engine_auto, R.string.engine_auto_desc),
+    CLOUD(R.string.engine_cloud, R.string.engine_cloud_desc),
 }
 
-enum class SummaryLength(val label: String, val items: Int) {
-    OFF("Off", 0),
-    ONE("One line", 1),
-    COMPACT("Compact", 3),
-    FULL("Full", 6),
+enum class BriefMode(@StringRes val label: Int, @StringRes val description: Int) {
+    SCROLL(R.string.brief_scroll, R.string.brief_scroll_desc),
+    SHORT(R.string.brief_short, R.string.brief_short_desc),
+    OFF(R.string.brief_off, R.string.brief_off_desc),
+}
+
+enum class SummaryLength(@StringRes val label: Int, val items: Int) {
+    OFF(R.string.length_off, 0),
+    ONE(R.string.length_one, 1),
+    COMPACT(R.string.length_compact, 3),
+    FULL(R.string.length_full, 6),
+}
+
+/** Manual: the place typed in settings. Live: follows the phone's approximate location on each refresh. */
+enum class LocationMode(@StringRes val label: Int, @StringRes val description: Int) {
+    MANUAL(R.string.loc_manual, R.string.loc_manual_desc),
+    LIVE(R.string.loc_live, R.string.loc_live_desc),
 }
 
 object SettingsStore {
@@ -152,9 +175,15 @@ object SettingsStore {
         val summary = stringPreferencesKey("summary")
         val briefMode = stringPreferencesKey("brief_mode")
         val dotsBeside = booleanPreferencesKey("dots_beside")
+        val language = stringPreferencesKey("language")
+        val aiInPhoneLanguage = booleanPreferencesKey("ai_in_phone_language")
+        val locationMode = stringPreferencesKey("location_mode")
         val placeName = stringPreferencesKey("place_name")
         val lat = doublePreferencesKey("lat")
         val lon = doublePreferencesKey("lon")
+        val liveLat = doublePreferencesKey("live_lat")
+        val liveLon = doublePreferencesKey("live_lon")
+        val livePlace = stringPreferencesKey("live_place")
     }
 
     private fun from(p: Preferences): Settings {
@@ -195,9 +224,15 @@ object SettingsStore {
             summary = runCatching { SummaryLength.valueOf(p[K.summary] ?: "") }.getOrDefault(d.summary),
             briefMode = runCatching { BriefMode.valueOf(p[K.briefMode] ?: "") }.getOrDefault(d.briefMode),
             dotsBeside = p[K.dotsBeside] ?: d.dotsBeside,
+            language = runCatching { AppLanguage.valueOf(p[K.language] ?: "") }.getOrDefault(d.language),
+            aiInPhoneLanguage = p[K.aiInPhoneLanguage] ?: d.aiInPhoneLanguage,
+            locationMode = runCatching { LocationMode.valueOf(p[K.locationMode] ?: "") }.getOrDefault(d.locationMode),
             placeName = p[K.placeName] ?: d.placeName,
             lat = p[K.lat] ?: d.lat,
             lon = p[K.lon] ?: d.lon,
+            liveLat = p[K.liveLat],
+            liveLon = p[K.liveLon],
+            livePlace = p[K.livePlace] ?: d.livePlace,
         )
     }
 
@@ -243,9 +278,20 @@ object SettingsStore {
             p[K.summary] = n.summary.name
             p[K.briefMode] = n.briefMode.name
             p[K.dotsBeside] = n.dotsBeside
+            p[K.language] = n.language.name
+            p[K.aiInPhoneLanguage] = n.aiInPhoneLanguage
+            p[K.locationMode] = n.locationMode.name
             p[K.placeName] = n.placeName
             p[K.lat] = n.lat
             p[K.lon] = n.lon
+            if (n.liveLat != null && n.liveLon != null) {
+                p[K.liveLat] = n.liveLat
+                p[K.liveLon] = n.liveLon
+            } else {
+                p.remove(K.liveLat)
+                p.remove(K.liveLon)
+            }
+            p[K.livePlace] = n.livePlace
             result = n
         }
         return result
