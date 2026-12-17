@@ -19,7 +19,7 @@ private val Context.dataStore by preferencesDataStore(name = "settings")
 
 /** Every switch of the settings screen. Defaults follow what the person chose in the prototype. */
 data class Settings(
-    val background: Background = Background.TRANSPARENT,
+    val background: Background = Background.BLACK,   // Solid (Material You surface): visible on any wallpaper at first try
     val solidUseTheme: Boolean = true,
     val solidThemeTone: ThemeTone = ThemeTone.SURFACE,
     val solidColor: Int = 0xFF000000.toInt(),
@@ -51,7 +51,7 @@ data class Settings(
     val showHolidays: Boolean = true,   // include public/regional holiday calendars in dots and brief
     val tempUnit: TempUnit = TempUnit.CELSIUS,
     val summary: SummaryLength = SummaryLength.COMPACT,
-    val briefMode: BriefMode = BriefMode.SCROLL,
+    val briefMode: BriefMode = BriefMode.AUTO,  // Off on the slim 4x1, Scrollable on bigger sizes
     val dotsBeside: Boolean = true,      // brief Off: the 30-day grid takes the right side, weather fills the left
     val language: AppLanguage = AppLanguage.SYSTEM,
     val aiInPhoneLanguage: Boolean = false, // phone language Dayline has no text for: write only the AI outlook in it
@@ -120,6 +120,7 @@ enum class AiEngine(@StringRes val label: Int, @StringRes val description: Int) 
 }
 
 enum class BriefMode(@StringRes val label: Int, @StringRes val description: Int) {
+    AUTO(R.string.brief_auto, R.string.brief_auto_desc),
     SCROLL(R.string.brief_scroll, R.string.brief_scroll_desc),
     SHORT(R.string.brief_short, R.string.brief_short_desc),
     OFF(R.string.brief_off, R.string.brief_off_desc),

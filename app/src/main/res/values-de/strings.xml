@@ -279,6 +279,8 @@
     <string name="engine_auto_desc">Gemini Nano; dein AI-Studio-Modell, wenn Nano nicht verfügbar ist</string>
     <string name="engine_cloud">Google AI Studio</string>
     <string name="engine_cloud_desc">Dein AI-Studio-Modell · sendet Titel und Daten anstehender Termine an Google</string>
+    <string name="brief_auto">Automatisch</string>
+    <string name="brief_auto_desc">Aus auf dem schmalen 4×1 (Punkte neben dem Datum), Scrollbar auf größeren Widgets</string>
     <string name="brief_scroll">Scrollbar</string>
     <string name="brief_scroll_desc">Ausblick, Schlagzeile und alle anstehenden Termine; scrollen für mehr</string>
     <string name="brief_short">Kurz</string>

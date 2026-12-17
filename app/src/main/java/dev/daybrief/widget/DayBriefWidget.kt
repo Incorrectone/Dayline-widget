@@ -155,8 +155,19 @@ private fun Content(realSnap: Snapshot, realSt: Settings) {
     val size = LocalSize.current
     val now = System.currentTimeMillis()
     val zone = ZoneId.systemDefault()
+    val mode = when {
+        size.width >= 300.dp && size.height < 170.dp -> LayoutMode.WIDE_THIN
+        size.width >= 300.dp && size.height < 270.dp -> LayoutMode.WIDE_MEDIUM
+        size.width >= 300.dp -> LayoutMode.LARGE
+        size.height >= 220.dp -> LayoutMode.TALL
+        else -> LayoutMode.SMALL
+    }
     // Debug-only screenshot mode (README / picker previews): made-up data and settings overrides.
-    val st = DemoMode.settings(context, realSt)
+    // Brief "Auto" resolves per widget: Off on the slim 4x1 (dots beside the date), Scrollable elsewhere.
+    val st = DemoMode.settings(context, realSt).let {
+        if (it.briefMode != BriefMode.AUTO) it
+        else it.copy(briefMode = if (mode == LayoutMode.WIDE_THIN) BriefMode.OFF else BriefMode.SCROLL)
+    }
     val snap = DemoMode.snapshot(context, st, now, zone) ?: realSnap
     val l10n = remember(st.language, st.aiInPhoneLanguage) { L10n.of(context, st) }
     val view = Brief.build(snap, st, now, zone, l10n)
@@ -184,14 +195,6 @@ private fun Content(realSnap: Snapshot, realSt: Settings) {
             )
             GlassStyle.LIQUID -> GlanceModifier
         }
-    }
-
-    val mode = when {
-        size.width >= 300.dp && size.height < 170.dp -> LayoutMode.WIDE_THIN
-        size.width >= 300.dp && size.height < 270.dp -> LayoutMode.WIDE_MEDIUM
-        size.width >= 300.dp -> LayoutMode.LARGE
-        size.height >= 220.dp -> LayoutMode.TALL
-        else -> LayoutMode.SMALL
     }
 
     val horizontal = when (mode) {
@@ -948,6 +951,64 @@ private fun NoBriefWideLayout(
 
     if (mode == LayoutMode.WIDE_THIN && !dotsShown) {
         WideThinOneColumn(snap, st, view, palette, today, ut1, slotNp, innerW, contentH)
+        return
+    }
+
+    if (mode == LayoutMode.WIDE_THIN && beside) {
+        // 4x1 with the dots on the side: the left only needs the date + temperature/weekday, so it is sized
+        // to that and the UT1/AQI footer runs along the whole bottom; the grid starts right after the date.
+        val w = snap.weather
+        // Head: "☁ 12°C Fri" over today's range "19° / 11°" (weekday stays put; the busy line swaps with the pill).
+        // Measured on device: 18 sp bold temperature ~9 dp a character, 13 sp text ~7.2 dp, 12 sp ~6.6 dp.
+        val locale = LocalL10n.current.locale
+        val weather = st.showWeather && w != null
+        val shortDay = DateTimeFormatter.ofPattern("EEE", locale).format(today)
+        val fullDay = DateTimeFormatter.ofPattern("EEEE", locale).format(today)
+        val range = if (weather && w!!.hiC != null && w.loC != null) hiLo(w.hiC, w.loC, st.tempUnit) else null
+        val topW = if (weather) 23f + degrees(w!!.tempC, st.tempUnit).length * 9f * fs + 4f + shortDay.length * 7.2f * fs
+        else fullDay.length * 7.2f * fs
+        val rangeW = (range?.length ?: 0) * 6.6f * fs
+        val headW = (46f + 8f + maxOf(topW, rangeW) + 2f).coerceAtMost(innerW.value * 0.5f)
+        val showEnv = hasAqiOrWind(w, st)
+        val footerH = if (ut1 != null || showEnv) 14f * fs else 0f
+        Column(GlanceModifier.fillMaxSize()) {
+            Row(GlanceModifier.defaultWeight().fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Leaf(today, palette, compactWidth = contentH < 84.dp)
+                    Spacer(GlanceModifier.width(8.dp))
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (weather) {
+                                Image(ImageProvider(skyIcon(w!!)), contentDescription = skyWord(w.code), modifier = GlanceModifier.size(19.dp))
+                                Spacer(GlanceModifier.width(4.dp))
+                                Text(degrees(w.tempC, st.tempUnit), style = style(18, palette.ink, FontWeight.Bold), maxLines = 1)
+                                Spacer(GlanceModifier.width(4.dp))
+                            }
+                            Text(if (weather) shortDay else fullDay, style = style(13, palette.soft, FontWeight.Medium), maxLines = 1)
+                        }
+                        if (range != null) {
+                            Text(range, style = style(12, palette.soft), maxLines = 1, modifier = GlanceModifier.padding(top = 2.dp))
+                        }
+                    }
+                }
+                Spacer(GlanceModifier.width(gap))
+                DotsPanel(
+                    view = view, st = st, palette = palette, today = today, zone = zone,
+                    slotNp = slotNp, cardNp = null, widthDp = innerW - headW.dp - gap,
+                    availH = contentH - footerH.dp,
+                    modifier = GlanceModifier.defaultWeight(),
+                )
+            }
+            if (footerH > 0f) {
+                Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (ut1 != null) Text("UT1 − UTC: " + signed(ut1, 3) + " s", style = style(10, palette.soft), maxLines = 1)
+                    Spacer(GlanceModifier.defaultWeight())
+                    if (showEnv) {
+                        AqiWindRow(w = w, st = st, palette = palette, fontSize = 10, compactWind = false, boldAqi = false)
+                    }
+                }
+            }
+        }
         return
     }
 

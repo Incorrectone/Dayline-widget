@@ -808,7 +808,7 @@ fun SettingsContent(
                             onClick = { activeDialog = ActiveDialog.BRIEF_MODE },
                         )
                     }
-                    if (settings.briefMode == BriefMode.OFF) {
+                    if (settings.briefMode == BriefMode.OFF || settings.briefMode == BriefMode.AUTO) {
                         item { shape, containerColor ->
                             SwitchRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_dots),
@@ -825,7 +825,8 @@ fun SettingsContent(
                                 onCheckedChange = { v -> onUpdate { it.copy(dotsBeside = v) } },
                             )
                         }
-                    } else {
+                    }
+                    if (settings.briefMode != BriefMode.OFF) {
                         item { shape, containerColor ->
                             ValueRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_summary),
