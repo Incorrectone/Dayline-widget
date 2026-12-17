@@ -34,6 +34,15 @@ object FlightDetector {
         RegexOption.IGNORE_CASE,
     )
     private val AIRPORT_ROUTE = Regex("""\b[A-Z]{3}\s*(?:→|->|–|—|-|\bto\b)\s*[A-Z]{3}\b""")
+    private val YEAR = 1900..2099
+
+    // A bare route only counts when it is the whole title (or location): "DEL → BLR", "DEL to BLR", "DEL-BLR 6E 850".
+    // A dash alone is how team pairs are written ("ENG - OPS", "CEO – CFO"), so a dashed route also needs a flight
+    // number. In a longer title ("CEO - CFO lunch", "AWS to GCP migration") a route only adds to other flight signs.
+    private val ROUTE_ONLY = Regex(
+        """^\s*[A-Z]{3}\s*(→|->|–|—|-|to)\s*[A-Z]{3}\s*(?:\(?((?:[A-Z]\d|\d[A-Z]|[A-Z]{2})[\s-]?(\d{2,4}))\)?)?\s*$""",
+    )
+    private val ARROWS = setOf("→", "->", "to")
     private val KNOWN_FLIGHT_NO = Regex(
         """\b(6E|AI|QP|SG|UK|IX|9I|I5|FZ|G9|WY|SV|KU|GF|UL|LH|EK|QR|EY|SQ|BA|AF|KL|DL|UA|AA|WN|B6|AS|AC|NH|JL|CX|TG|MH|TK|LX|OS|VS|QF|NZ|FR|U2|W6|VY)[\s-]?(\d{2,4})\b""",
     )
@@ -67,9 +76,16 @@ object FlightDetector {
         val hasRoute = AIRPORT_ROUTE.containsMatchIn(title) || AIRPORT_ROUTE.containsMatchIn(location)
         val nonFlightTitle = NON_FLIGHT_WORD.containsMatchIn(title)
 
-        val knownMatch = KNOWN_FLIGHT_NO.find(title) ?: KNOWN_FLIGHT_NO.find(combined)
+        // "UK 2026 offsite", "SG 2027 budget": a year after a country-like airline code is not a flight number,
+        // unless something else says it's a flight ("flight", an airline or airport word, a route).
+        val allowYear = hasAnyFlight || hasAviationCue || hasRoute
+        // The route itself can't vouch for a year-like number beside it ("ENG - OPS Q3 2026"); a known airline
+        // code still can, through the standalone-number rule below ("DEL-BLR 6E 2024").
+        val strongCue = hasAnyFlight || hasAviationCue
+        val routeOnly = isRouteOnly(title, strongCue) || isRouteOnly(location, strongCue)
+        val knownMatch = flightNo(KNOWN_FLIGHT_NO, title, allowYear) ?: flightNo(KNOWN_FLIGHT_NO, combined, allowYear)
         val genericMatch = if (hasAnyFlight || hasAviationCue || hasRoute) {
-            GENERIC_FLIGHT_NO.find(title) ?: GENERIC_FLIGHT_NO.find(combined)
+            flightNo(GENERIC_FLIGHT_NO, title, allowYear) ?: flightNo(GENERIC_FLIGHT_NO, combined, allowYear)
         } else {
             null
         }
@@ -80,20 +96,36 @@ object FlightDetector {
             hasTitleFlight -> true
             hasAnyFlight && (hasAviationCue || hasRoute || flightNo != null) -> true
             hasAviationCue && (hasRoute || flightNo != null) -> true
-            hasRoute && !nonFlightTitle -> true
+            routeOnly -> true
             // Standalone known airline number in title (e.g. "6E 850 to BLR"), excluding ambiguous "AI" unless aviation context exists.
-            knownMatch != null && !nonFlightTitle && knownMatch.groupValues[1] != "AI" && KNOWN_FLIGHT_NO.containsMatchIn(title) -> true
+            knownMatch != null && !nonFlightTitle && knownMatch.groupValues[1] != "AI" && flightNo(KNOWN_FLIGHT_NO, title, allowYear) != null -> true
             else -> false
         }
 
         return if (isFlight) Detection(true, flightNo) else Detection(false, null)
     }
 
+    private fun isRouteOnly(text: String, allowYear: Boolean): Boolean {
+        val m = ROUTE_ONLY.matchEntire(text) ?: return false
+        val digits = m.groupValues[3]
+        val hasNumber = digits.isNotEmpty() && (allowYear || digits.length != 4 || digits.toInt() !in YEAR)
+        return m.groupValues[1] in ARROWS || hasNumber
+    }
+
+    private fun flightNo(regex: Regex, text: String, allowYear: Boolean): MatchResult? =
+        regex.findAll(text).firstOrNull { m ->
+            val n = m.groupValues[2]
+            allowYear || n.length != 4 || n.toInt() !in YEAR
+        }
+
     fun isDetected(e: Event): Boolean =
         e.isFlight || detect(e.title, "", "", e.begin, e.end, e.allDay, e.isHoliday, e.isBirthdayCalendar).isFlight
 }
 
 object Brief {
+    /** Personal birthday (not a holiday calendar): same rule as the cake on the dot grid. */
+    fun isBirthday(e: Event): Boolean = !e.isHoliday && (e.isBirthdayCalendar || BIRTHDAY_WORD.containsMatchIn(e.title))
+
     private val BIRTHDAY_WORD = Regex("""\b(?:birthday|bday|b-day)\b""", RegexOption.IGNORE_CASE)
     private val SERIES = Regex("""\s*[-–:]?\s*(day|part|session|week)\s*\d+\s*$""", RegexOption.IGNORE_CASE)
     private val TRAILING_DATE = Regex("""\s*[|–—-]\s*\d{1,2}\s+[A-Za-z]{3,9}(?:\s+\d{2,4})?\s*$""")
@@ -133,7 +165,7 @@ object Brief {
         val birthdays = mutableSetOf<Int>()
         val flights = mutableSetOf<Int>()
         live.forEach { e ->
-            val isBirthday = !e.isHoliday && (e.isBirthdayCalendar || BIRTHDAY_WORD.containsMatchIn(e.title))
+            val isBirthday = isBirthday(e)
             val isFlight = FlightDetector.isDetected(e)
             var d = maxOf(dayOf(e, zone), today)
             val last = lastDayOf(e, zone)

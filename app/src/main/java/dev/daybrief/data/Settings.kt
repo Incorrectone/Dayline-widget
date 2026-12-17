@@ -53,6 +53,8 @@ data class Settings(
     val summary: SummaryLength = SummaryLength.COMPACT,
     val briefMode: BriefMode = BriefMode.AUTO,  // Off on the slim 4x1, Scrollable on bigger sizes
     val dotsBeside: Boolean = true,      // brief Off: the 30-day grid takes the right side, weather fills the left
+    val addEventButton: Boolean = false, // "+" on Large widgets: off by default, easy to mistap
+    val showAlarm: Boolean = true,       // next alarm (within 24 h) on the AQI/wind line
     val language: AppLanguage = AppLanguage.SYSTEM,
     val aiInPhoneLanguage: Boolean = false, // phone language Dayline has no text for: write only the AI outlook in it
     val locationMode: LocationMode = LocationMode.MANUAL,
@@ -176,6 +178,8 @@ object SettingsStore {
         val summary = stringPreferencesKey("summary")
         val briefMode = stringPreferencesKey("brief_mode")
         val dotsBeside = booleanPreferencesKey("dots_beside")
+        val addEventButton = booleanPreferencesKey("add_event_button")
+        val showAlarm = booleanPreferencesKey("show_alarm")
         val language = stringPreferencesKey("language")
         val aiInPhoneLanguage = booleanPreferencesKey("ai_in_phone_language")
         val locationMode = stringPreferencesKey("location_mode")
@@ -225,6 +229,8 @@ object SettingsStore {
             summary = runCatching { SummaryLength.valueOf(p[K.summary] ?: "") }.getOrDefault(d.summary),
             briefMode = runCatching { BriefMode.valueOf(p[K.briefMode] ?: "") }.getOrDefault(d.briefMode),
             dotsBeside = p[K.dotsBeside] ?: d.dotsBeside,
+            addEventButton = p[K.addEventButton] ?: d.addEventButton,
+            showAlarm = p[K.showAlarm] ?: d.showAlarm,
             language = runCatching { AppLanguage.valueOf(p[K.language] ?: "") }.getOrDefault(d.language),
             aiInPhoneLanguage = p[K.aiInPhoneLanguage] ?: d.aiInPhoneLanguage,
             locationMode = runCatching { LocationMode.valueOf(p[K.locationMode] ?: "") }.getOrDefault(d.locationMode),
@@ -279,6 +285,8 @@ object SettingsStore {
             p[K.summary] = n.summary.name
             p[K.briefMode] = n.briefMode.name
             p[K.dotsBeside] = n.dotsBeside
+            p[K.addEventButton] = n.addEventButton
+            p[K.showAlarm] = n.showAlarm
             p[K.language] = n.language.name
             p[K.aiInPhoneLanguage] = n.aiInPhoneLanguage
             p[K.locationMode] = n.locationMode.name

@@ -157,6 +157,11 @@
     <string name="tap_dots">Tap dots to open day</string>
     <string name="tap_dots_sub">Small targets; off by default to prevent mistaps</string>
 
+    <string name="add_event_button">Add-event button</string>
+    <string name="add_event_button_sub">A + in the corner of Large widgets opens a new calendar event</string>
+    <string name="add_event">Add event</string>
+    <string name="next_alarm">Next alarm</string>
+    <string name="next_alarm_sub">Shows your next alarm when it rings within 24 hours (any clock app)</string>
     <!-- Location -->
     <string name="location_source">Location source</string>
     <string name="loc_manual">Manual</string>

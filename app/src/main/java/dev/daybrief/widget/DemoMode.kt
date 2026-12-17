@@ -30,11 +30,11 @@ import java.util.Properties
  * overrides. Only in debuggable builds, and only while `files/demo.properties` exists in the app's private
  * storage, which only `adb shell run-as` (or the app itself) can create:
  *
- *   adb push demo.properties /data/local/tmp/ && adb shell run-as dev.daybrief cp /data/local/tmp/demo.properties files/
- *   adb shell run-as dev.daybrief rm files/demo.properties      # back to real data
+ *   adb push demo.properties /data/local/tmp/ && adb shell run-as dayline.widget.debug cp /data/local/tmp/demo.properties files/
+ *   adb shell run-as dayline.widget.debug rm files/demo.properties      # back to real data
  *
  * Keys (all optional): background=TRANSPARENT|BLACK|GLASS, glassStyle=CLASSIC|LIQUID, glassAmount=0.55,
- * glassColor=#101418, solidTone=SURFACE|PRIMARY|SECONDARY|TERTIARY, briefMode=SCROLL|SHORT|OFF, language=SYSTEM|ENGLISH|GERMAN,
+ * glassColor=#101418, solidTone=SURFACE|PRIMARY|SECONDARY|TERTIARY, briefMode=AUTO|SCROLL|SHORT|OFF, language=SYSTEM|ENGLISH|GERMAN, addEvent=true|false, alarm=07:00,
  * dotsBeside, showDots, nowPlaying (true = sample song playing), flight (true = LH 455 departs in ~1h40),
  * summary=OFF|ONE|COMPACT|FULL, tempUnit=CELSIUS|FAHRENHEIT|KELVIN.
  */
@@ -47,6 +47,17 @@ object DemoMode {
         val f = File(context.filesDir, FILE)
         if (!f.exists()) return null
         return runCatching { Properties().apply { f.inputStream().use { load(it) } } }.getOrNull()
+    }
+
+    fun active(context: Context): Boolean = props(context) != null
+
+    /** Demo alarm ("alarm=07:00"): the next time it rings. Null without the key, so screenshots show no alarm. */
+    fun alarmAt(context: Context, now: Long, zone: ZoneId): Long? {
+        val raw = props(context)?.getProperty("alarm")?.trim() ?: return null
+        val t = runCatching { LocalTime.parse(raw) }.getOrNull() ?: return null
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val at = today.atTime(t).atZone(zone).toInstant().toEpochMilli()
+        return if (at > now) at else today.plusDays(1).atTime(t).atZone(zone).toInstant().toEpochMilli()
     }
 
     /** The person's settings with any demo overrides applied (unchanged when demo mode is off). */
@@ -79,6 +90,7 @@ object DemoMode {
             flightUseTheme = true,
             placeName = "San Francisco",
             locationMode = dev.daybrief.data.LocationMode.MANUAL,
+            addEventButton = bool("addEvent", real.addEventButton),
             language = str("language")?.let { runCatching { dev.daybrief.data.AppLanguage.valueOf(it) }.getOrNull() } ?: real.language,
         )
     }

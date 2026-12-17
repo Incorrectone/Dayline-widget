@@ -67,6 +67,7 @@ import dev.daybrief.data.Background
 import dev.daybrief.data.BirthdayStyle
 import dev.daybrief.data.BriefMode
 import dev.daybrief.data.Brief
+import dev.daybrief.data.FlightDetector
 import dev.daybrief.data.BriefRow
 import dev.daybrief.data.BriefView
 import dev.daybrief.data.Event
@@ -102,6 +103,43 @@ private fun style(size: Int, color: Color, weight: FontWeight = FontWeight.Norma
     TextStyle(color = ColorProvider(color), fontSize = size.sp, fontWeight = weight)
 
 private val STAMP = longPreferencesKey("stamp")
+
+/**
+ * Estimated width (dp) of [chars] characters at [sp]: ~0.48 dp per sp regular, 0.6 bold (measured on device),
+ * times the font scale. Glance can't measure text, so every "does it fit" check shares this.
+ */
+private fun textW(chars: Int, sp: Int, fs: Float, bold: Boolean = false): Float = chars * sp * (if (bold) 0.6f else 0.48f) * fs
+
+@Composable
+private fun fontScale(): Float = LocalContext.current.resources.configuration.fontScale.coerceAtLeast(1f)
+
+/** Width of the "UT1 − UTC: −0.106 s" footer text plus the gap before what follows it. */
+@Composable
+private fun ut1TextW(ut1: Double, sp: Int): Float = textW(("UT1 − UTC: " + signed(ut1, 3) + " s").length, sp, fontScale()) + 8f
+
+/** The optional add-event "+" circle on Large (bottom-right corner). */
+private val ADD_BUTTON = 36.dp
+
+/** New calendar event starting at the next full hour, one hour long (the calendar app lets you change both). */
+private fun addEventIntent(now: Long, zone: ZoneId): Intent {
+    val start = Instant.ofEpochMilli(now).atZone(zone).truncatedTo(java.time.temporal.ChronoUnit.HOURS).plusHours(1)
+    return Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+        .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start.toInstant().toEpochMilli())
+        .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, start.plusHours(1).toInstant().toEpochMilli())
+}
+
+/** Next alarm time text ("07:00") when one rings within 24 h and the setting is on; shown on the AQI/wind line. */
+private val LocalAlarm = staticCompositionLocalOf<String?> { null }
+
+private fun nextAlarmText(context: Context, st: Settings, now: Long, zone: ZoneId, locale: java.util.Locale): String? {
+    if (!st.showAlarm) return null
+    val at = if (DemoMode.active(context)) DemoMode.alarmAt(context, now, zone)
+    else context.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime
+    if (at == null || at - now !in 0L..24 * 3_600_000L) return null
+    // Follow the phone's 12/24-hour switch like the clock and lock screen do, not the app language's default.
+    val pattern = if (android.text.format.DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
+    return DateTimeFormatter.ofPattern(pattern, locale).withZone(zone).format(Instant.ofEpochMilli(at))
+}
 
 /** Dayline's own words in the chosen app language (event titles are never translated). */
 private val LocalL10n = staticCompositionLocalOf<L10n> { error("LocalL10n not provided") }
@@ -211,7 +249,8 @@ private fun Content(realSnap: Snapshot, realSt: Settings) {
     val innerW = (size.width - horizontal * 2).coerceAtLeast(80.dp)
     val contentH = (size.height - vertical * 2).coerceAtLeast(64.dp)
 
-    CompositionLocalProvider(LocalL10n provides l10n) {
+    val alarm = nextAlarmText(context, st, now, zone, l10n.locale)
+    CompositionLocalProvider(LocalL10n provides l10n, LocalAlarm provides alarm) {
     Box(
         GlanceModifier.fillMaxSize().then(ground).cornerRadius(24.dp)
             .clickable(
@@ -239,6 +278,23 @@ private fun Content(realSnap: Snapshot, realSt: Settings) {
                     LayoutMode.LARGE -> LargeLayout(snap, st, view, palette, now, zone, innerW, size.height, contentH)
                     LayoutMode.TALL -> TallLayout(snap, st, view, palette, now, zone, innerW, contentH)
                     LayoutMode.SMALL -> SmallLayout(snap, st, view, palette, now, zone, innerW, size.height, contentH)
+                }
+            }
+            // Optional "+" (Large only, off by default): opens the calendar's new-event screen.
+            if (mode == LayoutMode.LARGE && st.addEventButton) {
+                Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+                    Box(
+                        GlanceModifier.size(ADD_BUTTON).cornerRadius(ADD_BUTTON / 2).background(palette.leafHeader)
+                            .clickable(actionStartActivity(addEventIntent(now, zone))),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            provider = ImageProvider(R.drawable.ic_add),
+                            contentDescription = tr(R.string.add_event),
+                            colorFilter = ColorFilter.tint(ColorProvider(palette.onLeaf)),
+                            modifier = GlanceModifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
@@ -304,7 +360,7 @@ private fun WideMediumLayout(
 
     // Height budget for the left column (dp, measured on device): drop the place line first, then the
     // AQI/wind line, so the pinned UT1 footer is never pushed out on a short 4x2.
-    val fs = LocalContext.current.resources.configuration.fontScale.coerceAtLeast(1f)
+    val fs = fontScale()
     val weatherShown = st.showWeather && w != null
     val slotShown = (st.showDots && busy != null) || nowPlaying != null
     val base = 42f + (if (weatherShown) 19f * fs else 0f) +
@@ -346,6 +402,7 @@ private fun WideMediumLayout(
                         fontSize = 11,
                         compactWind = false,
                         modifier = GlanceModifier.padding(top = if (st.showWeather && w != null) 1.dp else 4.dp),
+                        roomDp = leftW.value,
                     )
                 }
                 if (placeFits) {
@@ -455,6 +512,7 @@ private fun LargeLayout(
                         fontSize = 11,
                         compactWind = false,
                         modifier = GlanceModifier.padding(top = if (st.showWeather && w != null) 1.dp else 8.dp),
+                        roomDp = leftW.value,
                     )
                 }
                 if (st.showWeather && w != null && st.weatherPlace.isNotBlank()) {
@@ -552,6 +610,7 @@ private fun LargeLayout(
             modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
             availH = contentH,
             widthDp = innerW - leftW - 14.dp,
+            bottomClearance = if (st.addEventButton) ADD_BUTTON + 4.dp else 0.dp,
         )
     }
 }
@@ -576,7 +635,7 @@ private fun TallLayout(
     val briefOff = st.briefMode == BriefMode.OFF
     val ut1 = if (st.showUt1) Ut1Source.at(snap.ut1, now) else null
     val dotsShown = st.showDots && busy != null
-    val fs = LocalContext.current.resources.configuration.fontScale.coerceAtLeast(1f)
+    val fs = fontScale()
     // Brief Off frees the lower half: expand the player into the full card there when it fits.
     val tallCard = if (briefOff) {
         activeNowPlaying(snap, st, now, includePaused = true)?.takeIf { np ->
@@ -642,6 +701,7 @@ private fun TallLayout(
                     fontSize = 10,
                     compactWind = true,
                     modifier = GlanceModifier.padding(top = 5.dp),
+                    roomDp = innerW.value,
                 )
             }
             val nowPlaying = if (tallCard != null) null else activeNowPlaying(snap, st, now)
@@ -733,10 +793,7 @@ private fun SmallLayout(
 
     if (tiny) {
         // 2x1 / 3x1 compact pill: leaf + temp/day on top, scrollable flight strip + headline + events below.
-        val context = LocalContext.current
-        val projectedEventIconBmp = if (palette.projectedGlass) {
-            remember(palette.soft) { GlassBackdrop.renderProjectedIcon(context, R.drawable.ic_event, palette.soft.toArgb(), 36) }
-        } else null
+        val rowIcons = rememberRowIcons(st, palette)
 
         val flight = view.flight
         // Header (~46 dp leaf) + gap + strip (~34 dp) needs ~86 dp; shorter tiles get a one-line flight label.
@@ -759,6 +816,7 @@ private fun SmallLayout(
                         fontSize = 11,
                         compactWind = innerW < 130.dp,
                         modifier = GlanceModifier.padding(top = 6.dp),
+                        roomDp = innerW.value,
                     )
                 }
             }
@@ -821,7 +879,7 @@ private fun SmallLayout(
                     }
                 }
                 items(view.rows, itemId = { it.id }) { r ->
-                    EventRow(r, st.tapRows, palette, badgeIcon = false, projectedTileBmp = null, projectedEventIconBmp = projectedEventIconBmp)
+                    EventRow(r, st.tapRows, palette, badgeIcon = false, icons = rowIcons)
                 }
             }
         }
@@ -901,7 +959,7 @@ private fun SmallLayout(
                 }
                 if (showEnv) {
                     if (ut1 != null || (st.showDots && busy != null)) Spacer(GlanceModifier.defaultWeight())
-                    AqiWindRow(w, st, palette, fontSize = 10, compactWind = true)
+                    AqiWindRow(w, st, palette, fontSize = 10, compactWind = true, roomDp = innerW.value - (if (ut1 != null) ut1TextW(ut1, 10) else 0f))
                 }
             }
         }
@@ -935,7 +993,7 @@ private fun NoBriefWideLayout(
     val ut1 = if (st.showUt1) Ut1Source.at(snap.ut1, now) else null
     // With no brief, spare height goes to the full Now Playing card (with controls) whenever it fits;
     // otherwise the track stays in the compact slot.
-    val fs = LocalContext.current.resources.configuration.fontScale.coerceAtLeast(1f)
+    val fs = fontScale()
     val anyNp = activeNowPlaying(snap, st, now, includePaused = true)
     val cardNp = anyNp?.takeIf { np ->
         val need = if (beside) {
@@ -1010,11 +1068,16 @@ private fun NoBriefWideLayout(
                 val display = flight?.let { buildFlightDisplay(it, view.flightStatus, palette) }
                 val flightBase = flight?.let { (it.flightNumber ?: tr(R.string.flight)) + " · " + display!!.badgeLabel }
                 val gate = view.flightStatus?.depGate?.let { " · " + tr(R.string.flight_gate, it) }.orEmpty()
-                fun airW(compact: Boolean) = if (!showEnv) 0f else 4.8f * fs *
-                    ((w?.aqi?.let { "AQI $it".length } ?: 0) + (if (w?.windKmh != null && st.showWind) (if (compact) 7 else 13) else 0))
+                val alarmText = LocalAlarm.current
+                fun airW(compact: Boolean) = if (!showEnv) 0f else textW(
+                    (w?.aqi?.let { "AQI $it".length } ?: 0) + (if (w?.windKmh != null && st.showWind) (if (compact) 7 else 13) else 0) +
+                        (alarmText?.let { it.length + 6 } ?: 0),
+                    10, fs,
+                )
+                fun flightW(g: Boolean) = flightBase?.let { 14f + textW(it.length + if (g) gate.length else 0, 10, fs, bold = true) } ?: 0f
                 fun fits(u: Boolean, g: Boolean, compact: Boolean): Boolean {
-                    val ut1W = if (u && ut1Text != null) ut1Text.length * 4.8f * fs else 0f
-                    val flightW = flightBase?.let { 14f + (it.length + if (g) gate.length else 0) * 6f * fs } ?: 0f
+                    val ut1W = if (u && ut1Text != null) textW(ut1Text.length, 10, fs) else 0f
+                    val flightW = flightW(g)
                     return ut1W + flightW + airW(compact) + 24f <= innerW.value
                 }
                 val compactWind = flight != null && !fits(true, true, false)
@@ -1036,7 +1099,8 @@ private fun NoBriefWideLayout(
                         Spacer(GlanceModifier.defaultWeight())
                     }
                     if (showEnv) {
-                        AqiWindRow(w = w, st = st, palette = palette, fontSize = 10, compactWind = compactWind, boldAqi = false)
+                        val used = (if (showUt1) textW(ut1Text!!.length, 10, fs) else 0f) + flightW(showGate) + 24f
+                        AqiWindRow(w = w, st = st, palette = palette, fontSize = 10, compactWind = compactWind, boldAqi = false, roomDp = innerW.value - used)
                     }
                 }
             }
@@ -1159,7 +1223,7 @@ private fun WideThinOneColumn(
     innerW: Dp,
     contentH: Dp,
 ) {
-    val fs = LocalContext.current.resources.configuration.fontScale.coerceAtLeast(1f)
+    val fs = fontScale()
     val locale = LocalL10n.current.locale
     val w = snap.weather?.takeIf { st.showWeather }
     val flight = view.flight
@@ -1201,7 +1265,7 @@ private fun WideThinOneColumn(
                 Text(line2, style = style(12, palette.soft), maxLines = 1, modifier = GlanceModifier.padding(top = 2.dp))
                 if (line3) {
                     Row(GlanceModifier.padding(top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (showAir) AqiWindRow(snap.weather, st, palette, fontSize = 12, compactWind = false)
+                        if (showAir) AqiWindRow(snap.weather, st, palette, fontSize = 12, compactWind = false, roomDp = innerW.value - 60f - textW(ut1Text?.length ?: 0, 12, fontScale()))
                         if (ut1Text != null) {
                             Text((if (showAir) " · " else "") + ut1Text, style = style(12, palette.soft), maxLines = 1)
                         }
@@ -1241,7 +1305,7 @@ private fun WideThinWeather(
     availH: Dp,
     modifier: GlanceModifier,
 ) {
-    val fs = LocalContext.current.resources.configuration.fontScale.coerceAtLeast(1f)
+    val fs = fontScale()
     val w = snap.weather?.takeIf { st.showWeather }
     val lineH = 16f * fs
     val flight = view.flight
@@ -1266,7 +1330,7 @@ private fun WideThinWeather(
         }
         if (second != null) Text(second, style = style(12, palette.soft), maxLines = 1, modifier = GlanceModifier.padding(top = 1.dp))
         if (air) {
-            AqiWindRow(snap.weather, st, palette, fontSize = 12, compactWind = false, modifier = GlanceModifier.padding(top = 1.dp))
+            AqiWindRow(snap.weather, st, palette, fontSize = 12, compactWind = false, modifier = GlanceModifier.padding(top = 1.dp), roomDp = widthDp.value)
         }
         if (nowPlaying != null) {
             Spacer(GlanceModifier.height(SLOT_GAP_TOP))
@@ -1300,7 +1364,7 @@ private fun DetailsPanel(
     modifier: GlanceModifier,
     center: Boolean = false,     // float the lines in the middle of the free space instead of top-aligning them
 ) {
-    val fs = LocalContext.current.resources.configuration.fontScale.coerceAtLeast(1f)
+    val fs = fontScale()
     val w = snap.weather
     val lineH = (if (large) 18f else 15f) * fs
     val flight = view.flight
@@ -1355,6 +1419,7 @@ private fun DetailsPanel(
                 fontSize = if (large) 12 else 11,
                 compactWind = false,
                 modifier = GlanceModifier.padding(top = if (large) 5.dp else 1.dp),
+                roomDp = widthDp.value,
             )
         }
         if (place) {
@@ -1366,7 +1431,7 @@ private fun DetailsPanel(
                 Text("UT1 − UTC: " + signed(ut1, 3) + " s", style = style(if (footerAir) 9 else 10, palette.soft), maxLines = 1)
                 if (footerAir) {
                     Spacer(GlanceModifier.defaultWeight())
-                    AqiWindRow(w, st, palette, fontSize = 9, compactWind = true, boldAqi = false)
+                    AqiWindRow(w, st, palette, fontSize = 9, compactWind = true, boldAqi = false, roomDp = widthDp.value - ut1TextW(ut1, 9))
                 }
             }
         }
@@ -1393,7 +1458,7 @@ private fun DotsPanel(
     flushEnd: Boolean = false,   // last dot ends at the panel edge (lines up with the footer text below)
 ) {
     val busy = view.busyDays ?: return
-    val fs = LocalContext.current.resources.configuration.fontScale.coerceAtLeast(1f)
+    val fs = fontScale()
     val cardH = if (cardNp != null) nowPlayingCardH(cardNp, fs) else 0f
     val dotsAvail = availH.value - SLOT_H.value - SLOT_GAP_BOTTOM.value - cardH - 2f
     val w = widthDp.value
@@ -1455,11 +1520,10 @@ private fun ShortBrief(
     narrowFlight: Boolean,
     availH: Dp,
     widthDp: Dp,
-    projectedTileBmp: Bitmap?,
-    projectedEventIconBmp: Bitmap?,
+    rowIcons: RowIcons,
     modifier: GlanceModifier,
 ) {
-    val fs = LocalContext.current.resources.configuration.fontScale.coerceAtLeast(1f)
+    val fs = fontScale()
     val w = widthDp.value.coerceAtLeast(60f)
     fun lines(text: String, charW: Float, room: Float): Int =
         ceil(text.length * charW * fs / room.coerceAtLeast(40f)).toInt().coerceAtLeast(1)
@@ -1520,7 +1584,7 @@ private fun ShortBrief(
             maxLines = headLines,
             modifier = GlanceModifier.padding(bottom = if (compact) 2.dp else 6.dp),
         )
-        rows.forEach { r -> EventRow(r, st.tapRows, palette, badgeIcons, projectedTileBmp, projectedEventIconBmp) }
+        rows.forEach { r -> EventRow(r, st.tapRows, palette, badgeIcons, rowIcons) }
     }
 }
 
@@ -1579,7 +1643,7 @@ private fun DayColumn(
     // A one-row 4x1 (~87 dp) has ~77 dp inside: small leaf, tight gap, and the busy text line only if it
     // still fits above the footer (the dots already show the busy days; a playing song keeps its pill).
     val tight = contentH < 84.dp
-    val fs = LocalContext.current.resources.configuration.fontScale.coerceAtLeast(1f)
+    val fs = fontScale()
     val textLineFits = !tight || (39f + 2f + SLOT_H.value + 13f * fs) <= contentH.value
     Column(modifier) {
         DayHead(snap, st, view, palette, now, zone, width, compact, tight)
@@ -1630,6 +1694,7 @@ private fun DayColumn(
                         compactWind = ut1 != null,
                         // Bold glyphs sit ~1px lower than regular ones: keep the shared footer line one weight.
                         boldAqi = ut1 == null,
+                        roomDp = width.value - (if (ut1 != null) ut1TextW(ut1, 9) else 0f),
                     )
                 }
             }
@@ -1895,19 +1960,13 @@ private fun BriefColumn(
     widthDp: Dp,
     centerFlight: Boolean = false,
     showScrollHint: Boolean = false,
+    bottomClearance: Dp = 0.dp,   // room kept free under the last row (the add-event "+" sits there)
 ) {
-    val context = LocalContext.current
-    val lightBg = palette.ink.luminance() < 0.5f
-    val projectedTileBmp = if (palette.projectedGlass && badgeIcons) {
-        remember(lightBg) { GlassBackdrop.renderProjectedTile(lightBg) }
-    } else null
-    val projectedEventIconBmp = if (palette.projectedGlass) {
-        remember(palette.soft) { GlassBackdrop.renderProjectedIcon(context, R.drawable.ic_event, palette.soft.toArgb(), 36) }
-    } else null
+    val rowIcons = rememberRowIcons(st, palette)
     if (st.briefMode == BriefMode.SHORT) {
         ShortBrief(
             view, st, palette, compact, includeFlight, includeOutlook, badgeIcons, narrowFlight,
-            availH, widthDp, projectedTileBmp, projectedEventIconBmp, modifier,
+            availH - bottomClearance, widthDp, rowIcons, modifier,
         )
         return
     }
@@ -1985,8 +2044,75 @@ private fun BriefColumn(
             )
         }
         items(view.rows, itemId = { it.id }) { r ->
-            EventRow(r, st.tapRows, palette, badgeIcons, projectedTileBmp, projectedEventIconBmp)
+            EventRow(r, st.tapRows, palette, badgeIcons, rowIcons)
         }
+        // Lets the last row scroll clear of the "+".
+        if (bottomClearance > 0.dp) item(itemId = -20L) { Spacer(GlanceModifier.height(bottomClearance)) }
+    }
+}
+
+/**
+ * Leading icons for brief rows: the calendar tile (Large) or bare icon (compact rows) as before, with the
+ * symbol inside matching the 30-day dots: a cake for personal birthdays, a plane for flights, the calendar
+ * otherwise. With the dot grid set to plain dots, those rows keep the calendar in the marker's colour.
+ * Built once per list so every row shares the same few bitmaps.
+ */
+private class RowIcons(
+    val birthdayStyle: BirthdayStyle,
+    val flightMarkerStyle: FlightMarkerStyle,
+    val tile: Bitmap?,              // Glossy tile behind the symbol (Large rows); null = flat tile
+    val glossy: Map<Int, Bitmap>,   // Glossy symbols by colour key (see [RowSymbol.key]); empty = tinted vectors
+)
+
+/** What a row shows inside its tile: which vector and which colour. */
+private data class RowSymbol(val drawable: Int, val color: Color, val key: Int)
+
+private fun rowSymbol(e: Event, icons: RowIcons, palette: WidgetPalette): RowSymbol {
+    val isFlight = FlightDetector.isDetected(e)
+    val isBirthday = !isFlight && Brief.isBirthday(e)
+    return when {
+        isFlight && icons.flightMarkerStyle == FlightMarkerStyle.PLANE -> RowSymbol(R.drawable.ic_dot_plane, palette.flight, 1)
+        isBirthday && icons.birthdayStyle == BirthdayStyle.CAKE -> RowSymbol(R.drawable.ic_dot_cake, palette.birthday, 2)
+        isFlight -> RowSymbol(R.drawable.ic_event, palette.flight, 3)
+        isBirthday -> RowSymbol(R.drawable.ic_event, palette.birthday, 4)
+        else -> RowSymbol(R.drawable.ic_event, palette.soft, 0)
+    }
+}
+
+@Composable
+private fun rememberRowIcons(st: Settings, palette: WidgetPalette): RowIcons {
+    val context = LocalContext.current
+    val p = palette.projectedGlass
+    val lightBg = palette.ink.luminance() < 0.5f
+    return remember(p, lightBg, palette.soft, palette.birthday, palette.flight, st.birthdayStyle, st.flightMarkerStyle) {
+        fun icon(res: Int, c: Color) = GlassBackdrop.renderProjectedIcon(context, res, c.toArgb(), 36)
+        RowIcons(
+            birthdayStyle = st.birthdayStyle,
+            flightMarkerStyle = st.flightMarkerStyle,
+            tile = if (p) GlassBackdrop.renderProjectedTile(lightBg) else null,
+            glossy = if (!p) emptyMap() else buildMap {
+                put(0, icon(R.drawable.ic_event, palette.soft))
+                if (st.flightMarkerStyle == FlightMarkerStyle.PLANE) put(1, icon(R.drawable.ic_dot_plane, palette.flight))
+                else put(3, icon(R.drawable.ic_event, palette.flight))
+                if (st.birthdayStyle == BirthdayStyle.CAKE) put(2, icon(R.drawable.ic_dot_cake, palette.birthday))
+                else put(4, icon(R.drawable.ic_event, palette.birthday))
+            },
+        )
+    }
+}
+
+@Composable
+private fun RowSymbolImage(sym: RowSymbol, icons: RowIcons, size: Dp, glossySize: Dp, modifier: GlanceModifier = GlanceModifier) {
+    val bmp = icons.glossy[sym.key]
+    if (bmp != null) {
+        Image(ImageProvider(bmp), contentDescription = null, modifier = modifier.size(glossySize))
+    } else {
+        Image(
+            provider = ImageProvider(sym.drawable),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(ColorProvider(sym.color)),
+            modifier = modifier.size(size),
+        )
     }
 }
 
@@ -1996,70 +2122,35 @@ private fun EventRow(
     tappable: Boolean,
     palette: WidgetPalette,
     badgeIcon: Boolean,
-    projectedTileBmp: Bitmap?,
-    projectedEventIconBmp: Bitmap?,
+    icons: RowIcons,
 ) {
     var m = GlanceModifier.fillMaxWidth().padding(vertical = if (badgeIcon) 4.dp else 3.dp)
     if (tappable) m = m.clickable(actionStartActivity(eventIntent(r.event)))
+    val sym = rowSymbol(r.event, icons, palette)
     Row(m, verticalAlignment = Alignment.CenterVertically) {
         if (badgeIcon) {
-            if (projectedTileBmp != null) {
-                Box(
-                    GlanceModifier.size(33.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
+            if (icons.tile != null) {
+                Box(GlanceModifier.size(33.dp), contentAlignment = Alignment.Center) {
                     Image(
-                        provider = ImageProvider(projectedTileBmp),
+                        provider = ImageProvider(icons.tile),
                         contentDescription = null,
                         contentScale = ContentScale.FillBounds,
                         modifier = GlanceModifier.fillMaxSize(),
                     )
-                    if (projectedEventIconBmp != null) {
-                        Image(
-                            provider = ImageProvider(projectedEventIconBmp),
-                            contentDescription = null,
-                            modifier = GlanceModifier.padding(bottom = 2.dp).size(17.dp),
-                        )
-                    } else {
-                        Image(
-                            provider = ImageProvider(R.drawable.ic_event),
-                            contentDescription = null,
-                            colorFilter = ColorFilter.tint(ColorProvider(palette.soft)),
-                            modifier = GlanceModifier.padding(bottom = 2.dp).size(15.dp),
-                        )
-                    }
+                    RowSymbolImage(sym, icons, size = 15.dp, glossySize = 17.dp, modifier = GlanceModifier.padding(bottom = 2.dp))
                 }
                 Spacer(GlanceModifier.width(8.dp))
             } else {
-                val badgeBg = palette.ink.copy(alpha = 0.10f)
                 Box(
-                    GlanceModifier.size(28.dp).cornerRadius(8.dp).background(badgeBg),
+                    GlanceModifier.size(28.dp).cornerRadius(8.dp).background(palette.ink.copy(alpha = 0.10f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Image(
-                        provider = ImageProvider(R.drawable.ic_event),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(ColorProvider(palette.soft)),
-                        modifier = GlanceModifier.size(15.dp),
-                    )
+                    RowSymbolImage(sym, icons, size = 15.dp, glossySize = 17.dp)
                 }
                 Spacer(GlanceModifier.width(10.dp))
             }
         } else {
-            if (projectedEventIconBmp != null) {
-                Image(
-                    provider = ImageProvider(projectedEventIconBmp),
-                    contentDescription = null,
-                    modifier = GlanceModifier.size(16.dp),
-                )
-            } else {
-                Image(
-                    provider = ImageProvider(R.drawable.ic_event),
-                    contentDescription = null,
-                    colorFilter = ColorFilter.tint(ColorProvider(palette.soft)),
-                    modifier = GlanceModifier.size(14.dp),
-                )
-            }
+            RowSymbolImage(sym, icons, size = 14.dp, glossySize = 16.dp)
             Spacer(GlanceModifier.width(7.dp))
         }
         Column(GlanceModifier.defaultWeight()) {
@@ -2401,8 +2492,10 @@ private fun skyIcon(w: Weather): Int = when {
     else -> R.drawable.ic_sky_rain
 }
 
+/** Whether the AQI/wind line has anything to show (it also carries the next alarm). */
+@Composable
 private fun hasAqiOrWind(w: Weather?, st: Settings): Boolean =
-    (st.showAqi && w?.aqi != null) || (st.showWind && w?.windKmh != null)
+    (st.showAqi && w?.aqi != null) || (st.showWind && w?.windKmh != null) || LocalAlarm.current != null
 
 @Composable
 private fun AqiWindRow(
@@ -2413,10 +2506,31 @@ private fun AqiWindRow(
     compactWind: Boolean,
     modifier: GlanceModifier = GlanceModifier,
     boldAqi: Boolean = true,
+    roomDp: Float = Float.MAX_VALUE,   // width left for this line; the alarm is dropped rather than cut off
 ) {
     val aqi = if (st.showAqi) w?.aqi else null
-    val wind = if (st.showWind && w?.windKmh != null) windText(w, st.tempUnit, compact = compactWind) else null
-    if (aqi == null && wind == null) return
+    val fullWind = if (st.showWind && w?.windKmh != null) windText(w, st.tempUnit, compact = compactWind) else null
+    val fs = fontScale()
+    val aqiText = aqi?.let { "AQI $it" }
+    fun fits(t: String, windStr: String?): Boolean {
+        // " · " separators only where they're drawn, plus the clock icon and its gap.
+        val chars = (aqiText?.length ?: 0) + (windStr?.let { it.length + if (aqiText != null) 3 else 0 } ?: 0) +
+            t.length + (if (aqiText != null || windStr != null) 3 else 0)
+        return textW(chars, fontSize, fs) + fontSize + 3f <= roomDp
+    }
+    // The alarm is worth more than the wind's unit: shorten "W 14 km/h" to "W 14" before dropping the alarm.
+    val compactFallback = if (!compactWind && w?.windKmh != null && fullWind != null) windText(w, st.tempUnit, compact = true) else null
+    var wind = fullWind
+    val alarm = LocalAlarm.current?.let { t ->
+        when {
+            // Alone on the line ("⏰ 07:00") it always fits: the layout already reserved the line for it.
+            aqiText == null && fullWind == null -> t
+            fits(t, fullWind) -> t
+            compactFallback != null && fits(t, compactFallback) -> { wind = compactFallback; t }
+            else -> null
+        }
+    }
+    if (aqi == null && wind == null && alarm == null) return
     val lightBg = palette.ink.luminance() < 0.5f
 
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -2434,6 +2548,17 @@ private fun AqiWindRow(
                 style = style(fontSize, palette.soft),
                 maxLines = 1,
             )
+        }
+        if (alarm != null) {
+            if (aqi != null || wind != null) Text(" · ", style = style(fontSize, palette.soft), maxLines = 1)
+            Image(
+                provider = ImageProvider(R.drawable.ic_alarm),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(ColorProvider(palette.soft)),
+                modifier = GlanceModifier.size((fontSize + 1).dp),
+            )
+            Spacer(GlanceModifier.width(2.dp))
+            Text(alarm, style = style(fontSize, palette.soft), maxLines = 1)
         }
     }
 }

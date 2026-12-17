@@ -183,7 +183,10 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val nextEnd = events.orEmpty().asSequence()
                 .filter { !it.allDay && it.end > now && it.end < midnight }
                 .minOfOrNull { it.end }
-            val at = minOf(midnight, nextEnd ?: midnight) + 60_000L
+            // The widget shows the next alarm once it's within 24 h: wake up as it crosses that line.
+            val alarmEdge = context.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime
+                ?.minus(24 * 3_600_000L)?.takeIf { it > now && it < midnight }
+            val at = minOf(midnight, nextEnd ?: midnight, alarmEdge ?: midnight) + 60_000L
             val request = OneTimeWorkRequestBuilder<RefreshWorker>()
                 .setInitialDelay((at - now).coerceAtLeast(60_000L), TimeUnit.MILLISECONDS)
                 .build()
@@ -195,11 +198,12 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             WorkManager.getInstance(context).enqueueUniquePeriodicWork("refresh", ExistingPeriodicWorkPolicy.UPDATE, request)
         }
 
-        fun runNow(context: Context, forceAi: Boolean = false) {
+        /** [policy] KEEP lets a refresh already queued or running finish (for repeated system broadcasts). */
+        fun runNow(context: Context, forceAi: Boolean = false, policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE) {
             val request = OneTimeWorkRequestBuilder<RefreshWorker>()
                 .setInputData(workDataOf(KEY_FORCE_AI to forceAi))
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork("refresh-now", ExistingWorkPolicy.REPLACE, request)
+            WorkManager.getInstance(context).enqueueUniqueWork("refresh-now", policy, request)
         }
 
         /**

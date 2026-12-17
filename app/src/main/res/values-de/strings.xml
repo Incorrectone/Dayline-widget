@@ -145,6 +145,11 @@
     <string name="tap_dots">Tag per Tippen auf Punkte öffnen</string>
     <string name="tap_dots_sub">Kleine Ziele, daher standardmäßig aus, um Fehltipps zu vermeiden</string>
 
+    <string name="add_event_button">Taste „Termin hinzufügen“</string>
+    <string name="add_event_button_sub">Ein + in der Ecke großer Widgets legt einen neuen Termin an</string>
+    <string name="add_event">Termin hinzufügen</string>
+    <string name="next_alarm">Nächster Wecker</string>
+    <string name="next_alarm_sub">Zeigt deinen nächsten Wecker, wenn er in den nächsten 24 Stunden klingelt (jede Uhr-App)</string>
     <string name="location_source">Standortquelle</string>
     <string name="loc_manual">Manuell</string>
     <string name="loc_manual_desc">Ein Ort, den du festlegst; vom Telefon wird nichts gelesen</string>

@@ -707,6 +707,17 @@ fun SettingsContent(
                             onCheckedChange = { v -> onUpdate { it.copy(showUt1 = v) } },
                         )
                     }
+                    item { shape, containerColor ->
+                        SwitchRow(
+                            icon = SettingIcon.Drawable(R.drawable.ic_alarm),
+                            title = stringResource(R.string.next_alarm),
+                            subtitle = stringResource(R.string.next_alarm_sub),
+                            checked = settings.showAlarm,
+                            shape = shape,
+                            containerColor = containerColor,
+                            onCheckedChange = { v -> onUpdate { it.copy(showAlarm = v) } },
+                        )
+                    }
                 }
             }
 
@@ -940,6 +951,17 @@ fun SettingsContent(
                             shape = shape,
                             containerColor = containerColor,
                             onCheckedChange = { v -> onUpdate { it.copy(tapDots = v) } },
+                        )
+                    }
+                    item { shape, containerColor ->
+                        SwitchRow(
+                            icon = SettingIcon.Drawable(R.drawable.ic_add),
+                            title = stringResource(R.string.add_event_button),
+                            subtitle = stringResource(R.string.add_event_button_sub),
+                            checked = settings.addEventButton,
+                            shape = shape,
+                            containerColor = containerColor,
+                            onCheckedChange = { v -> onUpdate { it.copy(addEventButton = v) } },
                         )
                     }
                 }
