@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Assemble Debug APK & Lint
+    name: Assemble signed release APK & Lint
     runs-on: ubuntu-latest
 
     steps:
@@ -30,29 +30,71 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Build Debug APK & Run Release Lint
-        run: gradle :app:assembleDebug :app:lintVitalRelease --stacktrace
+      # Every APK must be signed with the same key, or Android refuses to install it as an update.
+      # The keystore comes from repository secrets; PRs from forks get none and build unsigned (check only).
+      - name: Restore release keystore
+        env:
+          DAYLINE_KEYSTORE_BASE64: ${{ secrets.DAYLINE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DAYLINE_KEYSTORE_BASE64" ]; then
+            echo "$DAYLINE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/dayline-release.jks"
+            echo "DAYLINE_KEYSTORE=$RUNNER_TEMP/dayline-release.jks" >> "$GITHUB_ENV"
+          else
+            echo "No signing secrets: building an unsigned release APK"
+          fi
 
-      - name: Prepare APK artifact
+      # versionCode = run number (always increases); versionName = tag without "v", or dev-<run>-<sha>.
+      - name: Set version
+        run: |
+          echo "VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          else
+            echo "VERSION_NAME=dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build release APK & run release lint
+        env:
+          DAYLINE_KEYSTORE_PASSWORD: ${{ secrets.DAYLINE_KEYSTORE_PASSWORD }}
+          DAYLINE_KEY_ALIAS: ${{ secrets.DAYLINE_KEY_ALIAS }}
+          DAYLINE_KEY_PASSWORD: ${{ secrets.DAYLINE_KEY_PASSWORD }}
+        run: gradle :app:assembleRelease :app:lintVitalRelease --stacktrace
+
+      - name: Prepare APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Dayline-debug.apk
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk dist/Dayline.apk
+          else
+            cp app/build/outputs/apk/release/app-release-unsigned.apk dist/Dayline-unsigned.apk
+          fi
+          ls -l dist
 
-      - name: Upload Debug APK artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Dayline-debug-apk
-          path: dist/Dayline-debug.apk
+          name: Dayline-apk
+          path: dist/*.apk
           retention-days: 30
 
-      - name: Update automated rolling 'latest' GitHub Release
+      # Releases only ever carry a signed APK: an unsigned one can't update an installed app.
+      - name: Require a signed APK for releases
+        if: github.event_name == 'push'
+        run: |
+          if [ ! -f dist/Dayline.apk ]; then
+            echo "::error::Release signing secrets are missing (DAYLINE_KEYSTORE_BASE64, DAYLINE_KEYSTORE_PASSWORD, DAYLINE_KEY_ALIAS, DAYLINE_KEY_PASSWORD)."
+            exit 1
+          fi
+
+      - name: Update rolling 'latest' prerelease
         if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
           COMMIT_MSG="$(git log -1 --pretty=%s)"
-          NOTES="Automated build from \`${SHORT_SHA}\`: ${COMMIT_MSG}"
+          NOTES="Automated build ${VERSION_NAME} from \`${SHORT_SHA}\`: ${COMMIT_MSG}"
+          cp dist/Dayline.apk dist/Dayline-latest.apk
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -60,27 +102,31 @@ jobs:
           git push origin refs/tags/latest --force
 
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest dist/Dayline-debug.apk --clobber
-            gh release edit latest --title "Dayline Latest (${SHORT_SHA})" --notes "${NOTES}"
+            # Drop the old asset names so the release only offers the current APK.
+            for old in $(gh release view latest --json assets -q '.assets[].name'); do
+              [ "$old" = "Dayline-latest.apk" ] || gh release delete-asset latest "$old" -y
+            done
+            gh release upload latest dist/Dayline-latest.apk --clobber
+            gh release edit latest --title "Dayline Latest (${SHORT_SHA})" --notes "${NOTES}" --prerelease
           else
-            gh release create latest dist/Dayline-debug.apk \
+            gh release create latest dist/Dayline-latest.apk \
               --title "Dayline Latest (${SHORT_SHA})" \
               --prerelease \
               --notes "${NOTES}"
           fi
 
-      - name: Publish versioned GitHub Release on v* tag push
+      - name: Publish versioned release on v* tag
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          cp dist/Dayline-debug.apk "dist/Dayline-${TAG}-debug.apk"
+          cp dist/Dayline.apk "dist/Dayline-${TAG}.apk"
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "dist/Dayline-${TAG}-debug.apk" --clobber
+            gh release upload "${TAG}" "dist/Dayline-${TAG}.apk" --clobber
           else
             gh release create "${TAG}" \
-              "dist/Dayline-${TAG}-debug.apk" \
+              "dist/Dayline-${TAG}.apk" \
               --title "Dayline ${TAG}" \
               --generate-notes
           fi

@@ -58,14 +58,20 @@
 
 ## Download & Install
 
-### Option 1: Prebuilt APK from GitHub Releases (Automated)
-1. Open [**Releases**](https://github.com/Incorrectone/Dayline-widget/releases) (automatically updated on every push to `master` under **`latest`**, plus versioned `v*` releases) and download **`Dayline-debug.apk`**.
-2. Install the APK on your Android 12+ phone.
+### Option 1: Obtainium (automatic updates)
+1. In [Obtainium](https://github.com/ImranR98/Obtainium), tap **Add App** and paste `https://github.com/Incorrectone/Dayline-widget`.
+2. Leave **Include prereleases** off to follow the versioned `v*` releases (turn it on to also get every `latest` build).
+3. Add it; Obtainium installs Dayline and offers each new release as an update.
+
+### Option 2: Prebuilt APK from GitHub Releases
+1. Open [**Releases**](https://github.com/Incorrectone/Dayline-widget/releases) and download **`Dayline-v….apk`** from the newest versioned release, or **`Dayline-latest.apk`** from the **`latest`** prerelease (rebuilt on every push to `master`).
+2. Install the APK on your Android 12+ phone. Every release is signed with the same key, so new versions install over the old one and keep your settings.
+   > **Installed a build from before the signed releases (`Dayline-debug.apk`)?** Those were signed with a throwaway key, so uninstall it once before installing a signed release.
 3. Open **Dayline**, grant **Calendar access** (and optionally **Notification access** for the Now Playing bubble).
    > **Note on Android 13–16 sideloaded APKs:** If Android grays out **Notification access** as a *"Restricted setting"*, open **App info → ⋮ (top right) → Allow restricted settings**, then return to enable Notification access.
 4. Long-press your home screen → **Widgets** → **Dayline** → drag and resize to your preferred layout.
 
-### Option 2: Build locally in Android Studio
+### Option 3: Build locally in Android Studio
 1. Clone this repository and open the project folder in **Android Studio**.
 2. Sync Gradle (Gradle `8.11.1`, AGP `8.7.3`, JDK `17` or `21`, Android SDK `35`).
 3. Run on a connected device or emulator (`:app:assembleDebug`).
