@@ -44,6 +44,8 @@ data class Settings(
     val showNowPlaying: Boolean = true, // Pixel Now Playing ambient song bubble alternating with busy count
     val flightProvider: FlightProvider = FlightProvider.AVIATIONSTACK,
     val aiSummary: Boolean = true,      // on-device Gemini Nano summary when available
+    val aiEngine: AiEngine = AiEngine.ON_DEVICE,
+    val cloudModel: String = "",        // Google AI Studio model id picked from the live, filtered model list
     val showHolidays: Boolean = true,   // include public/regional holiday calendars in dots and brief
     val tempUnit: TempUnit = TempUnit.CELSIUS,
     val summary: SummaryLength = SummaryLength.COMPACT,
@@ -94,6 +96,12 @@ enum class TempUnit(val label: String, val symbol: String) {
     KELVIN("Kelvin", "K"),
 }
 
+enum class AiEngine(val label: String, val description: String) {
+    ON_DEVICE("On-device", "Gemini Nano only · nothing leaves the phone"),
+    AUTO("On-device, cloud fallback", "Gemini Nano; your AI Studio model when Nano is unavailable"),
+    CLOUD("Google AI Studio", "Your AI Studio model · sends upcoming event titles and dates to Google"),
+}
+
 enum class BriefMode(val label: String, val description: String) {
     SCROLL("Scrollable", "Outlook, headline and every upcoming event; scroll for more"),
     SHORT("Short", "Fits without scrolling: outlook, headline and the next events"),
@@ -136,6 +144,8 @@ object SettingsStore {
         val showNowPlaying = booleanPreferencesKey("show_now_playing")
         val flightProvider = stringPreferencesKey("flight_provider")
         val aiSummary = booleanPreferencesKey("ai_summary")
+        val aiEngine = stringPreferencesKey("ai_engine")
+        val cloudModel = stringPreferencesKey("cloud_model")
         val showHolidays = booleanPreferencesKey("show_holidays")
         val fahrenheit = booleanPreferencesKey("fahrenheit")
         val tempUnit = stringPreferencesKey("temp_unit")
@@ -177,6 +187,8 @@ object SettingsStore {
             showNowPlaying = p[K.showNowPlaying] ?: d.showNowPlaying,
             flightProvider = runCatching { FlightProvider.valueOf(p[K.flightProvider] ?: "") }.getOrDefault(d.flightProvider),
             aiSummary = p[K.aiSummary] ?: d.aiSummary,
+            aiEngine = runCatching { AiEngine.valueOf(p[K.aiEngine] ?: "") }.getOrDefault(d.aiEngine),
+            cloudModel = p[K.cloudModel] ?: d.cloudModel,
             showHolidays = p[K.showHolidays] ?: d.showHolidays,
             tempUnit = p[K.tempUnit]?.let { runCatching { TempUnit.valueOf(it) }.getOrNull() }
                 ?: if (p[K.fahrenheit] == true) TempUnit.FAHRENHEIT else d.tempUnit,
@@ -224,6 +236,8 @@ object SettingsStore {
             p[K.showNowPlaying] = n.showNowPlaying
             p[K.flightProvider] = n.flightProvider.name
             p[K.aiSummary] = n.aiSummary
+            p[K.aiEngine] = n.aiEngine.name
+            p[K.cloudModel] = n.cloudModel
             p[K.showHolidays] = n.showHolidays
             p[K.tempUnit] = n.tempUnit.name
             p[K.summary] = n.summary.name

@@ -14,6 +14,7 @@ Native Android home-screen widget (Kotlin, Jetpack Glance) branded **Dayline** (
   - **Now Playing**: tracks active/paused `MediaSessionManager` playback + Pixel ambient Now Playing (`com.google.android.as` / `com.google.intelligence.sense` allowlist only). Alternates via `@RemoteView` `ViewFlipper` (15 s pill / 5 s busy count) on compact widgets & shorter Large (`h < 420 dp`), and renders a dedicated `NowPlayingCard` with **Play/Pause** & **Stop** (`MediaControlAction`) on tall Large (`h >= 420 dp`).
   - **Brief modes** (`Settings.briefMode`): `SCROLL` (default, scrollable `LazyColumn`), `SHORT` (non-scrolling `ShortBrief`: headline always, then as many outlook lines and whole event rows as fit the estimated height, never cut mid-row), `OFF` (no brief; `NoBriefWideLayout` on wide sizes, details/centered header on Tall/Small). With `OFF`, `dotsBeside` (default on) moves a `spacious` 30-day grid to the right side; spare height expands the Now Playing pill into the full `NowPlayingCard`.
   - **Tap / long-press**: tapping the widget opens Google Calendar at today (`calendarTodayIntent`; falls back to the app until calendar access is granted). Settings live in the launcher's long-press edit/pencil entry (`android:configure` + `widgetFeatures="reconfigurable|configuration_optional"`); the launcher icon still opens them too.
+  - **Google AI Studio (BYOK) summaries** (`data/CloudBrief.kt`): `Settings.aiEngine` = `ON_DEVICE` (default) / `AUTO` (Nano, cloud fallback) / `CLOUD` (cloud, Nano fallback). Key in `SecretStore.KEY_GEMINI_API`, sent only as the `x-goog-api-key` header. No default model: the person picks `Settings.cloudModel` from the live `ListModels` list (`isUsableTextModel` filter; `-latest` aliases first, then stable, then preview). Yellow privacy note in settings whenever a cloud engine is selected.
   - Optional BYOK live flight status (Aviationstack, AeroDataBox via RapidAPI, AirLabs) stored in Android Keystore (`AES-256-GCM`) with stale-leg filtering.
   - Automated GitHub Actions APK builds & rolling `latest` + versioned `v*` GitHub Releases (`.github/workflows/build-apk.yml`).
 - Gradle 8.11.1 is a **local installation** at `C:\gradle\gradle-8.11.1` (Settings > Build Tools > Gradle > Distribution: Local installation). There is no `gradlew` or `gradle-wrapper.jar` locally; GitHub Actions uses `gradle/actions/setup-gradle@v4` with `gradle-version: '8.11.1'`.
@@ -60,7 +61,8 @@ Versions are pinned in `gradle/libs.versions.toml`. Keep AGP compatible with Gra
 | `data/Sources.kt` | `httpGet`; `WeatherSource` (Open-Meteo weather + wind + US AQI); `Ut1Source` (IERS finals2000A.daily); `CalendarSource` (deduplicated CalendarContract.Instances with holiday/birthday/flight metadata); `FlightStatusSource` (optional BYOK Aviationstack / AeroDataBox / AirLabs with stale-leg filtering) |
 | `data/Snapshot.kt` | `Weather` (temp, sky, hi/lo, wind, AQI), `Ut1Point`, `Event`, `LiveFlightStatus`, `NowPlaying` (`isPlaying`, `isControllable`, `sourcePackage`), `Snapshot`; `SnapshotStore` JSON in SharedPreferences + `updateNowPlaying` |
 | `data/Brief.kt` | `FlightDetector` + `Brief.build`: headline, AI or concise range outlook, rows, busy/birthday/flight day sets, flight card + live status matching |
-| `data/AiBrief.kt` | On-device Gemini Nano summarizer via ML Kit GenAI Prompt API (`1.0.0`) with input fingerprinting and fallback |
+| `data/AiBrief.kt` | On-device Gemini Nano summarizer via ML Kit GenAI Prompt API (`1.0.0`); shared `SYSTEM_RULES` / `buildPrompt` / `cleanOutput` / `upcomingEvents`; `inputKey(..., engineTag)` cache key (engine + model, so switching regenerates) |
+| `data/CloudBrief.kt` | Google AI Studio REST client: `listModels` (filtered, sorted `CloudModel`s), `summarize` (thinking-off first, retry with thinking on + 2048 tokens on 400 or empty reply), `describe` (human error text), `CloudStatus` persisted in `cloud_ai_status` prefs |
 | `data/NowPlayingListener.kt` | `NotificationListenerService` tracking active/paused `MediaSessionManager` playback + Pixel ambient Now Playing (`com.google.android.as` / `com.google.intelligence.sense` allowlist only), plus `dispatchMediaCommand` (Play/Pause/Stop with `AudioManager` fallback and `stoppedKey` dismissal) |
 | `work/RefreshWorker.kt` | CoroutineWorker; keeps last good values (including AQI & fresh Now Playing); runs cached Gemini Nano & optional BYOK flight polling; schedules T−3h / 15 min flight wakeups |
 | `widget/DayBriefReceiver.kt` | GlanceAppWidgetReceiver; `runNow` on first add |
@@ -68,6 +70,7 @@ Versions are pinned in `gradle/libs.versions.toml`. Keep AGP compatible with Gra
 | `widget/GlassBackdrop.kt` | Material You solid & dot color resolution, luminance-adaptive `WidgetPalette`, `renderGlossyGlass` curved glass backdrop, and outward-projected 3D element renderers (`renderProjectedDot`, `renderProjectedIcon`, `renderProjectedTile`, `renderProjectedCard`, `renderProjectedPill`, `renderFlatPill`) |
 | `ui/MainActivity.kt` | Edge-to-edge host activity (`enableEdgeToEdge()`); `runNow` in `onResume`; also the widget's configure activity (answers `ACTION_APPWIDGET_CONFIGURE` with `RESULT_OK`) |
 | `ui/SettingsScreen.kt` | Material 3 Expressive Android Settings UI (dynamic color, collapsing `LargeTopAppBar` titled "Dayline", grouped cards, dialogs, glass amount slider, Brief mode dialog + "Dots on the side" switch (Off only; Summary length hidden then), AQI/Wind & Now Playing toggles + Notification Access row, Gemini Nano download/status, BYOK flight key dialog) |
+| `ui/CloudAiDialogs.kt` | `GeminiKeyDialog` (add/replace/remove key) and `GeminiModelDialog` (live filtered model list, radio picker) |
 | `ui/ColorPickerDialog.kt` | Faithful Wide Thin (`4×1`) live widget preview card (shown for all background modes), Android theme tone picker, and custom HSV/Hex color picker with Material You option and curated presets |
 
 Resources: `res/xml/day_brief_widget_info.xml` (target 4x1, min 250x60 dp, resizable, `updatePeriodMillis` 0, `configure` = `MainActivity`, `reconfigurable|configuration_optional`), `res/layout/view_now_playing_flipper.xml` (`@RemoteView` `ViewFlipper` filling the `20 dp` slot, with `20 dp` `RelativeLayout` pill frames; content padding set at runtime), `mipmap-*` + `mipmap-anydpi-v26/ic_launcher*.xml` + `drawable-nodpi/ic_launcher_foreground.png` + `values/colors.xml` (`#0C1429` classic globe/sunrise icon), and vector drawables `ic_sky_*`, `ic_dot_today`, `ic_dot_cake`, `ic_dot_plane`, `ic_chevron_down`, `ic_music_note`, `ic_media_play`, `ic_media_pause`, `ic_media_stop`, `ic_setting_*`, `ic_mail`, `ic_event`, `ic_plane`.
@@ -120,6 +123,13 @@ Responsive across five size classes via `LocalSize.current` (`24 dp` outer corne
 - Glance `ActionCallback` classes (`MediaControlAction`) must be top-level `public` with a public no-arg constructor to avoid `NoSuchMethodException`.
 - Do not override library-private Glance styles (e.g. `Glance.AppWidget.VerticalGrid`) to work around Glance limitations.
 
+## Gemini API (AI Studio) findings — probed live 2026-12-17
+
+- `ListModels` is **not** a list of usable models. With a newer key: `gemini-2.5-*` and `gemini-4-argon` return 404 "no longer available to new users"; Pro models, `gemini-4-carbon`, `gemini-4-neon` and `gemini-omni-*` return 429 `RESOURCE_EXHAUSTED` (no free-tier quota); `*-transcribe*` rejects system instructions (400); `gemini-4-hydrogen` intermittently returns 200 with empty text or 503 "high demand". `describe()` turns each into a row message; the worker falls back (Nano / deterministic outlook).
+- Fast and reliable for the one-line outlook: `gemini-flash-lite-latest`, `gemini-3.1-flash-lite`, `gemini-3-flash-preview`, `gemini-3.5-flash-lite` (~1–6 s). Larger Flash models (3.5–3.8, `gemini-flash-latest`) think for 30–75 s even with `thinkingBudget: 0`: generation uses a 150 s read timeout (it runs in the worker); listing uses 20 s.
+- Some models reject `thinkingBudget: 0` (400) or accept it and still spend the whole token cap (empty text): both trigger the single retry. A Google AI Pro subscription does not include Gemini API quota; the key uses AI Studio's own free tier.
+- For local testing the key lives in a gitignored `.env` (`GEMINI_API_KEY=`); never print or commit it.
+
 ## Data sources
 
 - Weather & Wind: Open-Meteo (`temperature_2m`, `weather_code`, `is_day`, `wind_speed_10m`, `wind_direction_10m`, daily `max`/`min`, `timezone=auto`).
@@ -127,6 +137,7 @@ Responsive across five size classes via `LocalSize.current` (`24 dp` outer corne
 - UT1 − UTC: USNO IERS `finals2000A.daily` (MJD cols 8–15, flag col 58, value cols 59–68; today −2..+10 linearly interpolated).
 - Calendar: `CalendarContract.Instances` (`VISIBLE = 1`, next 31 days, `READ_CALENDAR`), deduplicated across synced accounts, tagging holiday/birthday calendars and flights.
 - Now Playing: Android `MediaSessionManager` (`STATE_PLAYING` / `STATE_BUFFERING` / `STATE_PAUSED`) + Pixel Android System Intelligence (`com.google.android.as` / `com.google.intelligence.sense`).
+- Brief summaries (optional BYOK cloud): Google AI Studio `generativelanguage.googleapis.com/v1beta` `models` (list) and `models/{id}:generateContent`, only when `aiEngine` is `AUTO`/`CLOUD`, regenerated only when the event fingerprint, engine or model changes.
 - Live flight status (optional BYOK, HTTPS only): Aviationstack (`limit=10`), AeroDataBox (RapidAPI, date-scoped), or AirLabs—only polled during active `T−3h..landing` window (12 min TTL), matching scheduled departure within ±12 h and rejecting pre-departure `landed` legs.
 
 ## Roadmap (later rounds, not now)
@@ -137,7 +148,7 @@ Responsive across five size classes via `LocalSize.current` (`24 dp` outer corne
    - Parse airline delay / gate-change emails & notifications to update the flight card with zero external flight APIs.
 2. AI summary fallbacks (Gemini Nano on-device is live):
    1. ~~Gemini Nano through ML Kit GenAI Prompt API (on-device; Pixel 10 supported).~~ (Done)
-   2. Optional BYOK Google AI Studio Gemini key.
+   2. ~~Optional BYOK Google AI Studio Gemini key.~~ (Done: `CloudBrief`, live model picker)
    3. Optional BYOK Claude or OpenAI key.
 3. Store keys and passwords in encrypted storage only (`SecretStore` via Android Keystore AES-256-GCM).
 4. More context cards.

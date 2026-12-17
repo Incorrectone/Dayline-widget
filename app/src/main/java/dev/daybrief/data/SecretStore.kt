@@ -23,6 +23,7 @@ object SecretStore {
     private const val TAG_BITS = 128
 
     const val KEY_FLIGHT_API = "flight_api_key"
+    const val KEY_GEMINI_API = "gemini_api_key"
     private const val LEGACY_AIRLABS_KEY = "airlabs_api_key"
 
     fun getFlightKey(context: Context): String? =

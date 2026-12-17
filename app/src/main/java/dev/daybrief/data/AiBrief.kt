@@ -32,7 +32,7 @@ enum class NanoAvailability {
 object AiBrief {
     private const val TAG = "DayBriefAI"
 
-    private const val SYSTEM_RULES =
+    internal const val SYSTEM_RULES =
         "Write an ultra-brief phone widget outlook summarizing upcoming calendar events.\n" +
             "Rules:\n" +
             "- Output ONLY the summary text. No intro, quotes, bullets, or markdown.\n" +
@@ -66,18 +66,23 @@ object AiBrief {
         }
     }
 
-    /** Stable fingerprint of the inputs to avoid redundant Gemini Nano inferences across widget redraws. */
+    /** Which engine/model produced a summary: part of the cache key, so switching either regenerates. */
+    fun engineTag(st: Settings): String =
+        if (st.aiEngine == AiEngine.ON_DEVICE) st.aiEngine.name else "${st.aiEngine.name}:${st.cloudModel}"
+
+    /** Stable fingerprint of the inputs to avoid redundant AI inferences across widget redraws. */
     fun inputKey(
         events: List<Event>,
         summary: SummaryLength,
         showHolidays: Boolean,
         nowMs: Long,
         zone: ZoneId,
+        engineTag: String,
     ): String {
         val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
         val upcoming = upcomingEvents(events, showHolidays, today, nowMs, zone)
         return buildString {
-            append(today).append('|').append(summary.name).append('|').append(showHolidays)
+            append(today).append('|').append(summary.name).append('|').append(showHolidays).append('|').append(engineTag)
             upcoming.forEach { e ->
                 append('|').append(e.id).append(':').append(e.begin).append(':').append(e.title.hashCode())
             }
@@ -105,51 +110,7 @@ object AiBrief {
                 return@withContext null
             }
 
-            val dayFmt = DateTimeFormatter.ofPattern("d MMM", locale)
-            val lines = upcoming.joinToString("\n") { e ->
-                val start = Brief.dayOf(e, zone)
-                val tag = when {
-                    e.isHoliday -> " (holiday)"
-                    e.isBirthdayCalendar -> " (birthday)"
-                    else -> ""
-                }
-                "${dayFmt.format(start)}: ${e.title}$tag"
-            }
-
-            val (constraint, maxTokens) = when (summary) {
-                SummaryLength.ONE -> "1 short phrase, under 10 words." to 36
-                SummaryLength.COMPACT -> "1 concise sentence, up to 3 key items, under 22 words." to 72
-                SummaryLength.FULL -> "1 to 2 concise sentences, up to 6 key items, under 38 words." to 120
-                SummaryLength.OFF -> return@withContext null
-            }
-
-            val prompt = buildString {
-                appendLine("Example 1:")
-                appendLine("<events>")
-                appendLine("18 Dec: Introduction to Azure Databricks Training - Day 1")
-                appendLine("19 Dec: Introduction to Azure Databricks Training - Day 2")
-                appendLine("23 Dec: Introduction to Azure Databricks Training - Day 6")
-                appendLine("23 Dec: Regional Holiday (holiday)")
-                appendLine("24 Dec: Alex Wedding")
-                appendLine("25 Dec: Alex Wedding")
-                appendLine("5 Jan: COMSNET Talk Bengaluru")
-                appendLine("</events>")
-                appendLine("Output: Databricks 18-23 Dec, Alex wedding 24-25 Dec, COMSNET talk 5 Jan in Bengaluru.")
-                appendLine()
-                appendLine("Example 2:")
-                appendLine("<events>")
-                appendLine("20 Dec: Dentist")
-                appendLine("21 Dec: Flight AI 101 to Mumbai")
-                appendLine("25 Dec: Christmas Day (holiday)")
-                appendLine("</events>")
-                appendLine("Output: Dentist 20 Dec, Mumbai flight 21 Dec.")
-                appendLine()
-                appendLine("Constraint: $constraint")
-                appendLine("<events>")
-                appendLine(lines)
-                appendLine("</events>")
-                append("Output:")
-            }
+            val (prompt, maxTokens) = buildPrompt(upcoming, summary, zone, locale) ?: return@withContext null
 
             val request = generateContentRequest(
                 systemInstruction = SystemInstruction(SYSTEM_RULES),
@@ -174,7 +135,62 @@ object AiBrief {
         }
     }
 
-    private fun upcomingEvents(
+    /** Few-shot prompt + output-token cap shared by Gemini Nano and the cloud (AI Studio) path. */
+    internal fun buildPrompt(
+        upcoming: List<Event>,
+        summary: SummaryLength,
+        zone: ZoneId,
+        locale: Locale,
+    ): Pair<String, Int>? {
+        val dayFmt = DateTimeFormatter.ofPattern("d MMM", locale)
+        val lines = upcoming.joinToString("\n") { e ->
+            val start = Brief.dayOf(e, zone)
+            val tag = when {
+                e.isHoliday -> " (holiday)"
+                e.isBirthdayCalendar -> " (birthday)"
+                else -> ""
+            }
+            "${dayFmt.format(start)}: ${e.title}$tag"
+        }
+
+        val (constraint, maxTokens) = when (summary) {
+            SummaryLength.ONE -> "1 short phrase, under 10 words." to 36
+            SummaryLength.COMPACT -> "1 concise sentence, up to 3 key items, under 22 words." to 72
+            SummaryLength.FULL -> "1 to 2 concise sentences, up to 6 key items, under 38 words." to 120
+            SummaryLength.OFF -> return null
+        }
+
+        val prompt = buildString {
+            appendLine("Example 1:")
+            appendLine("<events>")
+            appendLine("18 Dec: Introduction to Azure Databricks Training - Day 1")
+            appendLine("19 Dec: Introduction to Azure Databricks Training - Day 2")
+            appendLine("23 Dec: Introduction to Azure Databricks Training - Day 6")
+            appendLine("23 Dec: Regional Holiday (holiday)")
+            appendLine("24 Dec: Alex Wedding")
+            appendLine("25 Dec: Alex Wedding")
+            appendLine("5 Jan: COMSNET Talk Bengaluru")
+            appendLine("</events>")
+            appendLine("Output: Databricks 18-23 Dec, Alex wedding 24-25 Dec, COMSNET talk 5 Jan in Bengaluru.")
+            appendLine()
+            appendLine("Example 2:")
+            appendLine("<events>")
+            appendLine("20 Dec: Dentist")
+            appendLine("21 Dec: Flight AI 101 to Mumbai")
+            appendLine("25 Dec: Christmas Day (holiday)")
+            appendLine("</events>")
+            appendLine("Output: Dentist 20 Dec, Mumbai flight 21 Dec.")
+            appendLine()
+            appendLine("Constraint: $constraint")
+            appendLine("<events>")
+            appendLine(lines)
+            appendLine("</events>")
+            append("Output:")
+        }
+        return prompt to maxTokens
+    }
+
+    internal fun upcomingEvents(
         events: List<Event>,
         showHolidays: Boolean,
         today: LocalDate,
@@ -188,7 +204,7 @@ object AiBrief {
             }
             .take(25)
 
-    private fun cleanOutput(raw: String): String? {
+    internal fun cleanOutput(raw: String): String? {
         val text = raw
             .replace(Regex("""^\s*(?:output|summary)\s*:\s*""", RegexOption.IGNORE_CASE), "")
             .replace("\r\n", " ")

@@ -10,11 +10,15 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import dev.daybrief.data.AiBrief
+import dev.daybrief.data.AiEngine
+import dev.daybrief.data.CloudBrief
+import dev.daybrief.data.CloudStatus
 import dev.daybrief.data.CalendarSource
 import dev.daybrief.data.Event
 import dev.daybrief.data.FlightDetector
 import dev.daybrief.data.FlightStatusSource
 import dev.daybrief.data.SecretStore
+import dev.daybrief.data.Settings
 import dev.daybrief.data.SettingsStore
 import dev.daybrief.data.Snapshot
 import dev.daybrief.data.SnapshotStore
@@ -51,9 +55,14 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         var aiOutlook = old.aiOutlook
         var aiKey = old.aiKey
         if (st.aiSummary && st.summary != SummaryLength.OFF && finalEvents != null) {
-            val nextKey = AiBrief.inputKey(finalEvents, st.summary, st.showHolidays, now, zone)
+            val nextKey = AiBrief.inputKey(finalEvents, st.summary, st.showHolidays, now, zone, AiBrief.engineTag(st))
             if (forceAi || old.aiKey != nextKey || old.aiOutlook.isNullOrBlank()) {
-                val generated = AiBrief.summarize(finalEvents, st.summary, st.showHolidays, now, zone)
+                val nano = suspend { AiBrief.summarize(finalEvents, st.summary, st.showHolidays, now, zone) }
+                val generated = when (st.aiEngine) {
+                    AiEngine.ON_DEVICE -> nano()
+                    AiEngine.AUTO -> nano() ?: cloudSummary(st, finalEvents, now, zone)
+                    AiEngine.CLOUD -> cloudSummary(st, finalEvents, now, zone) ?: nano()
+                }
                 if (generated != null) {
                     aiOutlook = generated
                     aiKey = nextKey
@@ -112,6 +121,23 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         scheduleFlightWakeup(ctx, if (st.contextCards) finalEvents else null, now)
         DayBriefWidget.refreshAll(ctx)
         return Result.success()
+    }
+
+    /** AI Studio summary with the stored key + chosen model; records the outcome for settings. Null on any failure. */
+    private suspend fun cloudSummary(st: Settings, events: List<Event>, now: Long, zone: ZoneId): String? {
+        val ctx = applicationContext
+        val key = SecretStore.get(ctx, SecretStore.KEY_GEMINI_API)
+        if (key.isNullOrBlank() || st.cloudModel.isBlank()) return null
+        return try {
+            CloudBrief.summarize(key, st.cloudModel, events, st.summary, st.showHolidays, now, zone).also {
+                if (it != null) CloudBrief.saveStatus(ctx, CloudStatus(ok = true, message = "Last summary", at = now))
+            }
+        } catch (t: Throwable) {
+            val (message, gone) = CloudBrief.describe(t)
+            android.util.Log.w("DayBriefCloud", "Cloud summary failed (${st.cloudModel}): ${t.javaClass.simpleName}: ${t.message}")
+            CloudBrief.saveStatus(ctx, CloudStatus(ok = false, message = message, at = now, modelGone = gone))
+            null
+        }
     }
 
     companion object {

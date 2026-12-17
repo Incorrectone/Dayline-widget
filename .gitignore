@@ -13,3 +13,7 @@ Thumbs.db
 *.jks
 *.keystore
 *.hprof
+
+# Local secrets (API keys for testing) — never commit
+.env
+.env.*

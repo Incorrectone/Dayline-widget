@@ -154,7 +154,7 @@ object Brief {
         // Prefer cached on-device Gemini Nano outlook when enabled and fresh; otherwise build deterministic ranges.
         val later = live.filter { dayOf(it, zone) > today }
         val cachedAi = if (st.aiSummary && st.summary != SummaryLength.OFF && !s.aiOutlook.isNullOrBlank()) {
-            val expectedKey = AiBrief.inputKey(events, st.summary, st.showHolidays, now, zone)
+            val expectedKey = AiBrief.inputKey(events, st.summary, st.showHolidays, now, zone, AiBrief.engineTag(st))
             s.aiOutlook.takeIf { s.aiKey == expectedKey }
         } else {
             null

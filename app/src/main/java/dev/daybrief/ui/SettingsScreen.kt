@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Refresh
@@ -93,6 +94,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.mlkit.genai.common.DownloadStatus
 import dev.daybrief.R
 import dev.daybrief.data.AiBrief
+import dev.daybrief.data.AiEngine
+import dev.daybrief.data.CloudBrief
 import dev.daybrief.data.Background
 import dev.daybrief.data.BirthdayStyle
 import dev.daybrief.data.CalendarSource
@@ -295,6 +298,9 @@ private enum class ActiveDialog {
     TEMP_UNIT,
     SUMMARY,
     BRIEF_MODE,
+    AI_ENGINE,
+    GEMINI_KEY,
+    GEMINI_MODEL,
     REFRESH,
     LOCATION,
 }
@@ -335,6 +341,11 @@ fun SettingsContent(
     var activeDialog by remember { mutableStateOf<ActiveDialog?>(null) }
     var liveGlassAmount by remember { mutableFloatStateOf(settings.glassAmount) }
     LaunchedEffect(settings.glassAmount) { liveGlassAmount = settings.glassAmount }
+    // Google AI Studio (BYOK): masked key hint and the outcome of the latest cloud summary.
+    var geminiKey by remember { mutableStateOf(SecretStore.get(context, SecretStore.KEY_GEMINI_API)) }
+    var cloudStatus by remember { mutableStateOf(CloudBrief.loadStatus(context)) }
+    LaunchedEffect(lastSyncedAt, settings.cloudModel, settings.aiEngine) { cloudStatus = CloudBrief.loadStatus(context) }
+    val regenerate = { RefreshWorker.runNow(context, forceAi = true) }
 
     Scaffold(
         modifier = Modifier
@@ -633,8 +644,12 @@ fun SettingsContent(
                     item { shape, containerColor ->
                         SwitchRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_glass),
-                            title = "On-device AI summary",
-                            subtitle = "Summarize upcoming events with Gemini Nano",
+                            title = "AI summary",
+                            subtitle = when (settings.aiEngine) {
+                                AiEngine.ON_DEVICE -> "Summarize upcoming events with Gemini Nano on this device"
+                                AiEngine.AUTO -> "Gemini Nano on this device; your AI Studio model as fallback"
+                                AiEngine.CLOUD -> "Summarize upcoming events with your Google AI Studio model"
+                            },
                             checked = settings.aiSummary,
                             shape = shape,
                             containerColor = containerColor,
@@ -643,22 +658,72 @@ fun SettingsContent(
                     }
                     if (settings.aiSummary) {
                         item { shape, containerColor ->
-                            val statusSubtitle = nanoProgressText ?: when (nanoStatus) {
-                                NanoAvailability.AVAILABLE -> "Ready on this device · tap to regenerate"
-                                NanoAvailability.DOWNLOADABLE -> "Model download required · tap to download"
-                                NanoAvailability.DOWNLOADING -> "Downloading Gemini Nano…"
-                                NanoAvailability.UNAVAILABLE -> "Unavailable on this device · using standard summary"
-                                null -> "Checking Gemini Nano availability…"
-                            }
                             ValueRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_summary),
-                                title = "Gemini Nano",
-                                subtitle = statusSubtitle,
-                                enabled = nanoStatus != NanoAvailability.UNAVAILABLE && nanoStatus != NanoAvailability.DOWNLOADING,
+                                title = "AI engine",
+                                subtitle = "${settings.aiEngine.label} · ${settings.aiEngine.description}",
                                 shape = shape,
                                 containerColor = containerColor,
-                                onClick = onNanoAction,
+                                onClick = { activeDialog = ActiveDialog.AI_ENGINE },
                             )
+                        }
+                        if (settings.aiEngine != AiEngine.CLOUD) {
+                            item { shape, containerColor ->
+                                val statusSubtitle = nanoProgressText ?: when (nanoStatus) {
+                                    NanoAvailability.AVAILABLE -> "Ready on this device · tap to regenerate"
+                                    NanoAvailability.DOWNLOADABLE -> "Model download required · tap to download"
+                                    NanoAvailability.DOWNLOADING -> "Downloading Gemini Nano…"
+                                    NanoAvailability.UNAVAILABLE -> "Unavailable on this device · using standard summary"
+                                    null -> "Checking Gemini Nano availability…"
+                                }
+                                ValueRow(
+                                    icon = SettingIcon.Drawable(R.drawable.ic_setting_summary),
+                                    title = "Gemini Nano",
+                                    subtitle = statusSubtitle,
+                                    enabled = nanoStatus != NanoAvailability.UNAVAILABLE && nanoStatus != NanoAvailability.DOWNLOADING,
+                                    shape = shape,
+                                    containerColor = containerColor,
+                                    onClick = onNanoAction,
+                                )
+                            }
+                        }
+                        if (settings.aiEngine != AiEngine.ON_DEVICE) {
+                            item { shape, containerColor ->
+                                ValueRow(
+                                    icon = SettingIcon.Drawable(R.drawable.ic_setting_summary),
+                                    title = "Google AI Studio key",
+                                    subtitle = SecretStore.maskedHint(geminiKey)?.let { "Saved ($it) · encrypted on this device" }
+                                        ?: "Tap to add your Gemini API key",
+                                    shape = shape,
+                                    containerColor = containerColor,
+                                    onClick = { activeDialog = ActiveDialog.GEMINI_KEY },
+                                )
+                            }
+                            item { shape, containerColor ->
+                                val status = cloudStatus
+                                val statusText = when {
+                                    status == null -> null
+                                    status.ok -> "${status.message} " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(status.at))
+                                    else -> status.message
+                                }
+                                ValueRow(
+                                    icon = SettingIcon.Drawable(R.drawable.ic_setting_summary),
+                                    title = "Cloud model",
+                                    subtitle = when {
+                                        geminiKey.isNullOrBlank() -> "Add a key first"
+                                        settings.cloudModel.isBlank() -> "Tap to choose from your available models"
+                                        statusText != null -> "${settings.cloudModel} · $statusText"
+                                        else -> settings.cloudModel
+                                    },
+                                    enabled = !geminiKey.isNullOrBlank(),
+                                    shape = shape,
+                                    containerColor = containerColor,
+                                    onClick = { activeDialog = ActiveDialog.GEMINI_MODEL },
+                                )
+                            }
+                            item { shape, containerColor ->
+                                CloudPrivacyNote(shape = shape, containerColor = containerColor, dark = isDark)
+                            }
                         }
                     }
                     item { shape, containerColor ->
@@ -1043,6 +1108,53 @@ fun SettingsContent(
             onDismiss = { activeDialog = null },
         )
 
+        ActiveDialog.AI_ENGINE -> SingleChoiceDialog(
+            title = "AI engine",
+            options = AiEngine.entries,
+            selected = settings.aiEngine,
+            label = { it.label },
+            description = { it.description },
+            onSelect = { picked ->
+                onUpdate { it.copy(aiEngine = picked) }   // engine is part of the AI cache key: the refresh regenerates
+                activeDialog = null
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        ActiveDialog.GEMINI_KEY -> GeminiKeyDialog(
+            existingHint = SecretStore.maskedHint(geminiKey),
+            onSave = { newKey ->
+                SecretStore.set(context, SecretStore.KEY_GEMINI_API, newKey)
+                geminiKey = newKey
+                CloudBrief.clearStatus(context)
+                cloudStatus = null
+                // A fresh key with no model yet: go straight to picking one from its live list.
+                activeDialog = if (settings.cloudModel.isBlank()) ActiveDialog.GEMINI_MODEL else null
+                if (settings.cloudModel.isNotBlank()) regenerate()
+            },
+            onRemove = {
+                SecretStore.set(context, SecretStore.KEY_GEMINI_API, null)
+                geminiKey = null
+                CloudBrief.clearStatus(context)
+                cloudStatus = null
+                activeDialog = null
+                regenerate()
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        ActiveDialog.GEMINI_MODEL -> GeminiModelDialog(
+            apiKey = geminiKey.orEmpty(),
+            selected = settings.cloudModel,
+            onSelect = { id ->
+                onUpdate { it.copy(cloudModel = id) }     // model is part of the AI cache key: the refresh regenerates
+                CloudBrief.clearStatus(context)
+                cloudStatus = null
+                activeDialog = null
+            },
+            onDismiss = { activeDialog = null },
+        )
+
         ActiveDialog.REFRESH -> SingleChoiceDialog(
             title = "Refresh interval",
             options = listOf(1, 3, 6, 24),
@@ -1204,6 +1316,32 @@ private fun SwitchRow(
                     null
                 },
             )
+        }
+    }
+}
+
+/** Yellow (warning) privacy note shown whenever a cloud AI engine is selected. */
+@Composable
+private fun CloudPrivacyNote(shape: Shape, containerColor: Color, dark: Boolean) {
+    val warn = if (dark) Color(0xFFFFD54F) else Color(0xFF7A5C00)
+    Surface(shape = shape, color = containerColor, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Icon(Icons.Rounded.Warning, contentDescription = null, tint = warn)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Privacy", style = MaterialTheme.typography.bodyLarge, color = warn)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "Cloud summaries send the titles and dates of your next upcoming calendar events to Google's " +
+                        "Gemini API. On AI Studio's free tier, Google may use that content to improve its products. " +
+                        "Choose On-device to keep everything on this phone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = warn,
+                )
+            }
         }
     }
 }
