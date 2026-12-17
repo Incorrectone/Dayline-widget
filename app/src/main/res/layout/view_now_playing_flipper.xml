@@ -2,12 +2,13 @@
 <!--
   Official @RemoteView ViewFlipper alternating between the active Now Playing bubble
   (3 frames x 5s = 15s) and the busy-days / sky line (1 frame x 5s = 5s) with zero wakeups.
+  The flipper fills the widget's fixed 20dp slot; each 20dp bubble and the busy line are centered in it.
   Each bubble uses RelativeLayout so the pill ImageView aligns strictly to the measured text container.
 -->
 <ViewFlipper xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/np_flipper"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
+    android:layout_height="match_parent"
     android:autoStart="true"
     android:flipInterval="5000"
     android:measureAllChildren="true">
@@ -33,13 +34,11 @@
         <LinearLayout
             android:id="@+id/np_content_0"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="20dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="7dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="9dp"
-            android:paddingBottom="2dp">
+            android:paddingEnd="9dp">
 
             <ImageView
                 android:id="@+id/np_icon_0"
@@ -82,13 +81,11 @@
         <LinearLayout
             android:id="@+id/np_content_1"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="20dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="7dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="9dp"
-            android:paddingBottom="2dp">
+            android:paddingEnd="9dp">
 
             <ImageView
                 android:id="@+id/np_icon_1"
@@ -131,13 +128,11 @@
         <LinearLayout
             android:id="@+id/np_content_2"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="20dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="7dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="9dp"
-            android:paddingBottom="2dp">
+            android:paddingEnd="9dp">
 
             <ImageView
                 android:id="@+id/np_icon_2"
@@ -162,7 +157,7 @@
     <!-- Frame 3: Busy days / sky line (15-20s) -->
     <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         android:layout_gravity="center_vertical|start">
 
         <TextView

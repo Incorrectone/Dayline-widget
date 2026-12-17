@@ -106,6 +106,7 @@ import dev.daybrief.data.SecretStore
 import dev.daybrief.data.Settings
 import dev.daybrief.data.SettingsStore
 import dev.daybrief.data.SnapshotStore
+import dev.daybrief.data.BriefMode
 import dev.daybrief.data.SummaryLength
 import dev.daybrief.data.TempUnit
 import dev.daybrief.widget.DayBriefWidget
@@ -293,6 +294,7 @@ private enum class ActiveDialog {
     FLIGHT_API_KEY,
     TEMP_UNIT,
     SUMMARY,
+    BRIEF_MODE,
     REFRESH,
     LOCATION,
 }
@@ -662,12 +664,41 @@ fun SettingsContent(
                     item { shape, containerColor ->
                         ValueRow(
                             icon = SettingIcon.Drawable(R.drawable.ic_setting_summary),
-                            title = "Summary length",
-                            subtitle = summaryDescription(settings.summary),
+                            title = "Brief",
+                            subtitle = "${settings.briefMode.label} · ${settings.briefMode.description}",
                             shape = shape,
                             containerColor = containerColor,
-                            onClick = { activeDialog = ActiveDialog.SUMMARY },
+                            onClick = { activeDialog = ActiveDialog.BRIEF_MODE },
                         )
+                    }
+                    if (settings.briefMode == BriefMode.OFF) {
+                        item { shape, containerColor ->
+                            SwitchRow(
+                                icon = SettingIcon.Drawable(R.drawable.ic_setting_dots),
+                                title = "Dots on the side",
+                                subtitle = if (settings.dotsBeside) {
+                                    "Large 30-day grid on the right; weather details fill the left"
+                                } else {
+                                    "Dots stay under the date; weather details fill the right"
+                                },
+                                checked = settings.dotsBeside,
+                                enabled = settings.showDots,
+                                shape = shape,
+                                containerColor = containerColor,
+                                onCheckedChange = { v -> onUpdate { it.copy(dotsBeside = v) } },
+                            )
+                        }
+                    } else {
+                        item { shape, containerColor ->
+                            ValueRow(
+                                icon = SettingIcon.Drawable(R.drawable.ic_setting_summary),
+                                title = "Summary length",
+                                subtitle = summaryDescription(settings.summary),
+                                shape = shape,
+                                containerColor = containerColor,
+                                onClick = { activeDialog = ActiveDialog.SUMMARY },
+                            )
+                        }
                     }
                     item { shape, containerColor ->
                         ValueRow(
@@ -994,6 +1025,19 @@ fun SettingsContent(
             description = { summaryOptionHint(it) },
             onSelect = { picked ->
                 onUpdate { it.copy(summary = picked) }
+                activeDialog = null
+            },
+            onDismiss = { activeDialog = null },
+        )
+
+        ActiveDialog.BRIEF_MODE -> SingleChoiceDialog(
+            title = "Brief",
+            options = BriefMode.entries,
+            selected = settings.briefMode,
+            label = { it.label },
+            description = { it.description },
+            onSelect = { picked ->
+                onUpdate { it.copy(briefMode = picked) }
                 activeDialog = null
             },
             onDismiss = { activeDialog = null },

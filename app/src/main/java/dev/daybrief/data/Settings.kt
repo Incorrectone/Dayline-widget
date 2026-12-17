@@ -47,6 +47,8 @@ data class Settings(
     val showHolidays: Boolean = true,   // include public/regional holiday calendars in dots and brief
     val tempUnit: TempUnit = TempUnit.CELSIUS,
     val summary: SummaryLength = SummaryLength.COMPACT,
+    val briefMode: BriefMode = BriefMode.SCROLL,
+    val dotsBeside: Boolean = true,      // brief Off: the 30-day grid takes the right side, weather fills the left
     val placeName: String = "Madanpur Khadar",
     val lat: Double = 28.53,
     val lon: Double = 77.30,
@@ -92,6 +94,12 @@ enum class TempUnit(val label: String, val symbol: String) {
     KELVIN("Kelvin", "K"),
 }
 
+enum class BriefMode(val label: String, val description: String) {
+    SCROLL("Scrollable", "Outlook, headline and every upcoming event; scroll for more"),
+    SHORT("Short", "Fits without scrolling: outlook, headline and the next events"),
+    OFF("Off", "No brief: date, weather and the 30-day dots fill the widget"),
+}
+
 enum class SummaryLength(val label: String, val items: Int) {
     OFF("Off", 0),
     ONE("One line", 1),
@@ -132,6 +140,8 @@ object SettingsStore {
         val fahrenheit = booleanPreferencesKey("fahrenheit")
         val tempUnit = stringPreferencesKey("temp_unit")
         val summary = stringPreferencesKey("summary")
+        val briefMode = stringPreferencesKey("brief_mode")
+        val dotsBeside = booleanPreferencesKey("dots_beside")
         val placeName = stringPreferencesKey("place_name")
         val lat = doublePreferencesKey("lat")
         val lon = doublePreferencesKey("lon")
@@ -171,6 +181,8 @@ object SettingsStore {
             tempUnit = p[K.tempUnit]?.let { runCatching { TempUnit.valueOf(it) }.getOrNull() }
                 ?: if (p[K.fahrenheit] == true) TempUnit.FAHRENHEIT else d.tempUnit,
             summary = runCatching { SummaryLength.valueOf(p[K.summary] ?: "") }.getOrDefault(d.summary),
+            briefMode = runCatching { BriefMode.valueOf(p[K.briefMode] ?: "") }.getOrDefault(d.briefMode),
+            dotsBeside = p[K.dotsBeside] ?: d.dotsBeside,
             placeName = p[K.placeName] ?: d.placeName,
             lat = p[K.lat] ?: d.lat,
             lon = p[K.lon] ?: d.lon,
@@ -215,6 +227,8 @@ object SettingsStore {
             p[K.showHolidays] = n.showHolidays
             p[K.tempUnit] = n.tempUnit.name
             p[K.summary] = n.summary.name
+            p[K.briefMode] = n.briefMode.name
+            p[K.dotsBeside] = n.dotsBeside
             p[K.placeName] = n.placeName
             p[K.lat] = n.lat
             p[K.lon] = n.lon
