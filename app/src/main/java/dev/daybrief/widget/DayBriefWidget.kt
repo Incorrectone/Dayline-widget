@@ -1662,6 +1662,19 @@ private fun Dots(
                             }
                             Box(cell, contentAlignment = Alignment.Center) {
                                 when {
+                                    // Today is always the hollow ring (tinted for a flight/birthday today), never replaced by an icon.
+                                    i == 0 -> {
+                                        if (todayBmp != null) {
+                                            Image(ImageProvider(todayBmp), contentDescription = null, modifier = GlanceModifier.size(dot))
+                                        } else {
+                                            Image(
+                                                provider = ImageProvider(R.drawable.ic_dot_today),
+                                                contentDescription = null,
+                                                colorFilter = ColorFilter.tint(ColorProvider(todayRingColor)),
+                                                modifier = GlanceModifier.size(dot),
+                                            )
+                                        }
+                                    }
                                     isFlight && flightStyle == FlightMarkerStyle.PLANE -> {
                                         if (planeBmp != null) {
                                             Image(ImageProvider(planeBmp), contentDescription = null, modifier = GlanceModifier.size(iconSize))
@@ -1683,18 +1696,6 @@ private fun Dots(
                                                 contentDescription = null,
                                                 colorFilter = ColorFilter.tint(ColorProvider(palette.birthday)),
                                                 modifier = GlanceModifier.size(iconSize),
-                                            )
-                                        }
-                                    }
-                                    i == 0 -> {
-                                        if (todayBmp != null) {
-                                            Image(ImageProvider(todayBmp), contentDescription = null, modifier = GlanceModifier.size(dot))
-                                        } else {
-                                            Image(
-                                                provider = ImageProvider(R.drawable.ic_dot_today),
-                                                contentDescription = null,
-                                                colorFilter = ColorFilter.tint(ColorProvider(todayRingColor)),
-                                                modifier = GlanceModifier.size(dot),
                                             )
                                         }
                                     }

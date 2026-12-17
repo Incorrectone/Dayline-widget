@@ -93,17 +93,33 @@ object Ut1Source {
             ?: fetchIersCsv(today)
     }
 
-    /** IERS data centre CSV of the same daily series: `MJD;…;Type;UT1-UTC;…` (column 14 type, 15 value). */
-    private suspend fun fetchIersCsv(today: Int): List<Ut1Point> =
-        httpGet("https://datacenter.iers.org/data/csv/finals2000A.daily.csv").lineSequence().drop(1).mapNotNull { l ->
+    /**
+     * IERS data centre CSV of the same daily series (`MJD;…;Type;UT1-UTC;…`, `;`-separated). Columns are found
+     * by header name, not position: "UT1-UTC" and the "Type" column right before it (the file has several).
+     */
+    private suspend fun fetchIersCsv(today: Int): List<Ut1Point> {
+        val lines = httpGet("https://datacenter.iers.org/data/csv/finals2000A.daily.csv").lines()
+        val header = lines.firstOrNull()?.split(';')?.map { it.trim() }.orEmpty()
+        val mjdCol = header.indexOf("MJD")
+        val valueCol = header.indexOf("UT1-UTC")
+        val typeCol = (valueCol - 1).takeIf { it >= 0 && header[it] == "Type" }
+            ?: header.subList(0, maxOf(valueCol, 0)).lastIndexOf("Type")
+        if (mjdCol < 0 || valueCol < 0 || typeCol < 0) {
+            android.util.Log.w("DayBriefUT1", "IERS CSV header changed, no MJD/Type/UT1-UTC columns: $header")
+            return emptyList()
+        }
+        val points = lines.drop(1).mapNotNull { l ->
             val c = l.split(';')
-            if (c.size < 15) return@mapNotNull null
-            val mjd = c[0].trim().toDoubleOrNull()?.toInt() ?: return@mapNotNull null
-            val type = c[13].trim()
-            val v = c[14].trim().toDoubleOrNull() ?: return@mapNotNull null
+            if (c.size <= maxOf(mjdCol, valueCol, typeCol)) return@mapNotNull null
+            val mjd = c[mjdCol].trim().toDoubleOrNull()?.toInt() ?: return@mapNotNull null
+            val type = c[typeCol].trim()
+            val v = c[valueCol].trim().toDoubleOrNull() ?: return@mapNotNull null
             if ((type != "final" && type != "prediction") || kotlin.math.abs(v) >= 1 || mjd < today - 2 || mjd > today + 10) null
             else Ut1Point(mjd, v)
-        }.toList()
+        }
+        if (points.isEmpty()) android.util.Log.w("DayBriefUT1", "IERS CSV parsed but had no UT1 points around MJD $today")
+        return points
+    }
 
     private suspend fun fetchUsno(today: Int): List<Ut1Point> =
         httpGet("https://maia.usno.navy.mil/ser7/finals2000A.daily").lineSequence().mapNotNull { l ->
