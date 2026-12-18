@@ -26,6 +26,16 @@ data class Settings(
     val glassStyle: GlassStyle = GlassStyle.CLASSIC,
     val glassColor: Int = 0xFF101418.toInt(),
     val glassAmount: Float = 0.55f,
+    // Lock screen (widgets the system shows on the lock screen report host category "keyguard"):
+    // off = same background as the home screen; on = these fields, seeded from the home look.
+    val lockSameAsHome: Boolean = true,
+    val lockBackground: Background = Background.TRANSPARENT,
+    val lockSolidUseTheme: Boolean = true,
+    val lockSolidThemeTone: ThemeTone = ThemeTone.SURFACE,
+    val lockSolidColor: Int = 0xFF000000.toInt(),
+    val lockGlassStyle: GlassStyle = GlassStyle.CLASSIC,
+    val lockGlassColor: Int = 0xFF101418.toInt(),
+    val lockGlassAmount: Float = 0.55f,
     val refreshHours: Int = 3,
     val showWeather: Boolean = true,
     val showAqi: Boolean = true,
@@ -72,6 +82,29 @@ data class Settings(
     val weatherLat: Double get() = if (usingLive) liveLat!! else lat
     val weatherLon: Double get() = if (usingLive) liveLon!! else lon
     val weatherPlace: String get() = if (usingLive) livePlace else placeName
+
+    /** These settings with the lock screen's background in the home background fields (itself when shared). */
+    fun lockLook(): Settings = if (lockSameAsHome) this else copy(
+        background = lockBackground,
+        solidUseTheme = lockSolidUseTheme,
+        solidThemeTone = lockSolidThemeTone,
+        solidColor = lockSolidColor,
+        glassStyle = lockGlassStyle,
+        glassColor = lockGlassColor,
+        glassAmount = lockGlassAmount,
+    )
+
+    /** Stores [look]'s background fields as the lock screen's own background. */
+    fun withLockLook(look: Settings): Settings = copy(
+        lockSameAsHome = false,
+        lockBackground = look.background,
+        lockSolidUseTheme = look.solidUseTheme,
+        lockSolidThemeTone = look.solidThemeTone,
+        lockSolidColor = look.solidColor,
+        lockGlassStyle = look.glassStyle,
+        lockGlassColor = look.glassColor,
+        lockGlassAmount = look.glassAmount,
+    )
 }
 
 enum class Background(@StringRes val label: Int) {
@@ -150,6 +183,14 @@ object SettingsStore {
         val glassStyle = stringPreferencesKey("glass_style")
         val glassColor = intPreferencesKey("glass_color")
         val glassAmount = floatPreferencesKey("glass_amount")
+        val lockSameAsHome = booleanPreferencesKey("lock_same_as_home")
+        val lockBackground = stringPreferencesKey("lock_background")
+        val lockSolidUseTheme = booleanPreferencesKey("lock_solid_use_theme")
+        val lockSolidThemeTone = stringPreferencesKey("lock_solid_theme_tone")
+        val lockSolidColor = intPreferencesKey("lock_solid_color")
+        val lockGlassStyle = stringPreferencesKey("lock_glass_style")
+        val lockGlassColor = intPreferencesKey("lock_glass_color")
+        val lockGlassAmount = floatPreferencesKey("lock_glass_amount")
         val refreshHours = intPreferencesKey("refresh_hours")
         val showWeather = booleanPreferencesKey("show_weather")
         val showAqi = booleanPreferencesKey("show_aqi")
@@ -201,6 +242,14 @@ object SettingsStore {
             glassStyle = runCatching { GlassStyle.valueOf(p[K.glassStyle] ?: "") }.getOrDefault(d.glassStyle),
             glassColor = p[K.glassColor] ?: d.glassColor,
             glassAmount = (p[K.glassAmount] ?: d.glassAmount).coerceIn(0.15f, 0.90f),
+            lockSameAsHome = p[K.lockSameAsHome] ?: d.lockSameAsHome,
+            lockBackground = runCatching { Background.valueOf(p[K.lockBackground] ?: "") }.getOrDefault(d.lockBackground),
+            lockSolidUseTheme = p[K.lockSolidUseTheme] ?: d.lockSolidUseTheme,
+            lockSolidThemeTone = runCatching { ThemeTone.valueOf(p[K.lockSolidThemeTone] ?: "") }.getOrDefault(d.lockSolidThemeTone),
+            lockSolidColor = p[K.lockSolidColor] ?: d.lockSolidColor,
+            lockGlassStyle = runCatching { GlassStyle.valueOf(p[K.lockGlassStyle] ?: "") }.getOrDefault(d.lockGlassStyle),
+            lockGlassColor = p[K.lockGlassColor] ?: d.lockGlassColor,
+            lockGlassAmount = (p[K.lockGlassAmount] ?: d.lockGlassAmount).coerceIn(0.15f, 0.90f),
             refreshHours = p[K.refreshHours] ?: d.refreshHours,
             showWeather = p[K.showWeather] ?: d.showWeather,
             showAqi = p[K.showAqi] ?: d.showAqi,
@@ -258,6 +307,14 @@ object SettingsStore {
             p[K.glassStyle] = n.glassStyle.name
             p[K.glassColor] = n.glassColor
             p[K.glassAmount] = n.glassAmount.coerceIn(0.15f, 0.90f)
+            p[K.lockSameAsHome] = n.lockSameAsHome
+            p[K.lockBackground] = n.lockBackground.name
+            p[K.lockSolidUseTheme] = n.lockSolidUseTheme
+            p[K.lockSolidThemeTone] = n.lockSolidThemeTone.name
+            p[K.lockSolidColor] = n.lockSolidColor
+            p[K.lockGlassStyle] = n.lockGlassStyle.name
+            p[K.lockGlassColor] = n.lockGlassColor
+            p[K.lockGlassAmount] = n.lockGlassAmount.coerceIn(0.15f, 0.90f)
             p[K.refreshHours] = n.refreshHours
             p[K.showWeather] = n.showWeather
             p[K.showAqi] = n.showAqi

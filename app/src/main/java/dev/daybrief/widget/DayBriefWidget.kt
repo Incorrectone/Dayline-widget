@@ -1,6 +1,8 @@
 package dev.daybrief.widget
 
 import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -34,6 +36,7 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.LocalAppWidgetOptions
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
@@ -215,7 +218,10 @@ private fun Content(realSnap: Snapshot, realSt: Settings) {
     }
     // Debug-only screenshot mode (README / picker previews): made-up data and settings overrides.
     // Brief "Auto" resolves per widget: Off on the slim 4x1 (dots beside the date), Scrollable elsewhere.
-    val st = DemoMode.settings(context, realSt).let {
+    // The lock screen host (SystemUI) reports category KEYGUARD in each widget's options; it gets its own background.
+    val onLockScreen = LocalAppWidgetOptions.current.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY, -1) ==
+        AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD
+    val st = DemoMode.settings(context, if (onLockScreen) realSt.lockLook() else realSt).let {
         if (it.briefMode != BriefMode.AUTO) it
         else it.copy(briefMode = if (mode == LayoutMode.WIDE_THIN) BriefMode.OFF else BriefMode.SCROLL)
     }

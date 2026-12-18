@@ -49,6 +49,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -348,8 +351,14 @@ fun SettingsContent(
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     var activeDialog by remember { mutableStateOf<ActiveDialog?>(null) }
-    var liveGlassAmount by remember { mutableFloatStateOf(settings.glassAmount) }
-    LaunchedEffect(settings.glassAmount) { liveGlassAmount = settings.glassAmount }
+    // The Background section edits either the home screen look or the lock screen's own one.
+    var editLock by remember { mutableStateOf(false) }
+    val look = if (editLock) settings.lockLook() else settings
+    val updateLook: ((Settings) -> Settings) -> Unit = { change ->
+        onUpdate { s -> if (editLock) s.withLockLook(change(s.lockLook())) else change(s) }
+    }
+    var liveGlassAmount by remember { mutableFloatStateOf(look.glassAmount) }
+    LaunchedEffect(look.glassAmount) { liveGlassAmount = look.glassAmount }
     // Google AI Studio (BYOK): masked key hint and the outcome of the latest cloud summary.
     var geminiKey by remember { mutableStateOf(SecretStore.get(context, SecretStore.KEY_GEMINI_API)) }
     var cloudStatus by remember { mutableStateOf(CloudBrief.loadStatus(context)) }
@@ -468,100 +477,128 @@ fun SettingsContent(
 
             item(key = "sec_background") {
                 SectionHeader(stringResource(R.string.sec_background))
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf(false to R.string.bg_target_home, true to R.string.bg_target_lock).forEachIndexed { i, (lock, label) ->
+                        SegmentedButton(
+                            selected = editLock == lock,
+                            onClick = { editLock = lock },
+                            shape = SegmentedButtonDefaults.itemShape(index = i, count = 2),
+                        ) { Text(stringResource(label)) }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 BackgroundPreviewCard(
-                    settings = settings,
+                    settings = look,
                     liveGlassAmount = liveGlassAmount,
                 )
                 Spacer(Modifier.height(10.dp))
                 SettingsGroup(itemBackground = itemBackground) {
-                    item { shape, containerColor ->
-                        ValueRow(
-                            icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
-                            title = stringResource(R.string.widget_background),
-                            subtitle = backgroundSummary(settings, liveGlassAmount),
-                            shape = shape,
-                            containerColor = containerColor,
-                            onClick = { activeDialog = ActiveDialog.BACKGROUND },
-                        )
-                    }
-
-                    if (settings.background == Background.BLACK) {
+                    if (editLock) {
                         item { shape, containerColor ->
                             SwitchRow(
-                                icon = SettingIcon.Drawable(R.drawable.ic_setting_glass),
-                                title = stringResource(R.string.use_android_theme),
-                                subtitle = stringResource(R.string.use_android_theme_sub),
-                                checked = settings.solidUseTheme,
+                                icon = SettingIcon.Drawable(R.drawable.ic_setting_lock),
+                                title = stringResource(R.string.lock_same_as_home),
+                                subtitle = stringResource(
+                                    if (settings.lockSameAsHome) R.string.lock_same_as_home_on else R.string.lock_same_as_home_off,
+                                ),
+                                checked = settings.lockSameAsHome,
                                 shape = shape,
                                 containerColor = containerColor,
-                                onCheckedChange = { v -> onUpdate { it.copy(solidUseTheme = v) } },
+                                // Turning it off starts the lock screen from the current home look.
+                                onCheckedChange = { v -> onUpdate { s -> if (v) s.copy(lockSameAsHome = true) else s.withLockLook(s) } },
                             )
-                        }
-                        if (settings.solidUseTheme) {
-                            item { shape, containerColor ->
-                                val themeColor = GlassBackdrop.resolveThemeColor(context, settings.solidThemeTone)
-                                ColorRow(
-                                    icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
-                                    title = stringResource(R.string.theme_tone),
-                                    subtitle = labelDesc(settings.solidThemeTone.label, settings.solidThemeTone.description),
-                                    swatch = themeColor,
-                                    shape = shape,
-                                    containerColor = containerColor,
-                                    onClick = { activeDialog = ActiveDialog.SOLID_THEME_TONE },
-                                )
-                            }
-                        } else {
-                            item { shape, containerColor ->
-                                ColorRow(
-                                    icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
-                                    title = stringResource(R.string.background_color),
-                                    subtitle = presetNameOrHex(context, settings.solidColor, SOLID_COLOR_PRESETS),
-                                    swatch = Color(settings.solidColor or 0xFF000000.toInt()),
-                                    shape = shape,
-                                    containerColor = containerColor,
-                                    onClick = { activeDialog = ActiveDialog.SOLID_COLOR },
-                                )
-                            }
                         }
                     }
-
-                    if (settings.background == Background.GLASS) {
+                    if (!editLock || !settings.lockSameAsHome) {
                         item { shape, containerColor ->
                             ValueRow(
-                                icon = SettingIcon.Drawable(R.drawable.ic_setting_glass),
-                                title = stringResource(R.string.glass_type),
-                                subtitle = labelDesc(settings.glassStyle.label, settings.glassStyle.description),
-                                shape = shape,
-                                containerColor = containerColor,
-                                onClick = { activeDialog = ActiveDialog.GLASS_STYLE },
-                            )
-                        }
-                        item { shape, containerColor ->
-                            ColorRow(
                                 icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
-                                title = stringResource(R.string.glass_color),
-                                subtitle = presetNameOrHex(context, settings.glassColor, GLASS_COLOR_PRESETS),
-                                swatch = Color(settings.glassColor or 0xFF000000.toInt()),
+                                title = stringResource(R.string.widget_background),
+                                subtitle = backgroundSummary(look, liveGlassAmount),
                                 shape = shape,
                                 containerColor = containerColor,
-                                onClick = { activeDialog = ActiveDialog.GLASS_COLOR },
+                                onClick = { activeDialog = ActiveDialog.BACKGROUND },
                             )
                         }
-                        item { shape, containerColor ->
-                            SliderRow(
-                                icon = SettingIcon.Drawable(R.drawable.ic_setting_opacity),
-                                title = stringResource(R.string.glass_amount),
-                                valueLabel = stringResource(R.string.fmt_percent, (liveGlassAmount * 100).roundToInt()),
-                                value = liveGlassAmount,
-                                valueRange = 0.15f..0.90f,
-                                shape = shape,
-                                containerColor = containerColor,
-                                onValueChange = { liveGlassAmount = it },
-                                onValueChangeFinished = {
-                                    val committed = liveGlassAmount
-                                    onUpdate { it.copy(glassAmount = committed) }
-                                },
-                            )
+
+                        if (look.background == Background.BLACK) {
+                            item { shape, containerColor ->
+                                SwitchRow(
+                                    icon = SettingIcon.Drawable(R.drawable.ic_setting_glass),
+                                    title = stringResource(R.string.use_android_theme),
+                                    subtitle = stringResource(R.string.use_android_theme_sub),
+                                    checked = look.solidUseTheme,
+                                    shape = shape,
+                                    containerColor = containerColor,
+                                    onCheckedChange = { v -> updateLook { it.copy(solidUseTheme = v) } },
+                                )
+                            }
+                            if (look.solidUseTheme) {
+                                item { shape, containerColor ->
+                                    val themeColor = GlassBackdrop.resolveThemeColor(context, look.solidThemeTone)
+                                    ColorRow(
+                                        icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
+                                        title = stringResource(R.string.theme_tone),
+                                        subtitle = labelDesc(look.solidThemeTone.label, look.solidThemeTone.description),
+                                        swatch = themeColor,
+                                        shape = shape,
+                                        containerColor = containerColor,
+                                        onClick = { activeDialog = ActiveDialog.SOLID_THEME_TONE },
+                                    )
+                                }
+                            } else {
+                                item { shape, containerColor ->
+                                    ColorRow(
+                                        icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
+                                        title = stringResource(R.string.background_color),
+                                        subtitle = presetNameOrHex(context, look.solidColor, SOLID_COLOR_PRESETS),
+                                        swatch = Color(look.solidColor or 0xFF000000.toInt()),
+                                        shape = shape,
+                                        containerColor = containerColor,
+                                        onClick = { activeDialog = ActiveDialog.SOLID_COLOR },
+                                    )
+                                }
+                            }
+                        }
+
+                        if (look.background == Background.GLASS) {
+                            item { shape, containerColor ->
+                                ValueRow(
+                                    icon = SettingIcon.Drawable(R.drawable.ic_setting_glass),
+                                    title = stringResource(R.string.glass_type),
+                                    subtitle = labelDesc(look.glassStyle.label, look.glassStyle.description),
+                                    shape = shape,
+                                    containerColor = containerColor,
+                                    onClick = { activeDialog = ActiveDialog.GLASS_STYLE },
+                                )
+                            }
+                            item { shape, containerColor ->
+                                ColorRow(
+                                    icon = SettingIcon.Drawable(R.drawable.ic_setting_palette),
+                                    title = stringResource(R.string.glass_color),
+                                    subtitle = presetNameOrHex(context, look.glassColor, GLASS_COLOR_PRESETS),
+                                    swatch = Color(look.glassColor or 0xFF000000.toInt()),
+                                    shape = shape,
+                                    containerColor = containerColor,
+                                    onClick = { activeDialog = ActiveDialog.GLASS_COLOR },
+                                )
+                            }
+                            item { shape, containerColor ->
+                                SliderRow(
+                                    icon = SettingIcon.Drawable(R.drawable.ic_setting_opacity),
+                                    title = stringResource(R.string.glass_amount),
+                                    valueLabel = stringResource(R.string.fmt_percent, (liveGlassAmount * 100).roundToInt()),
+                                    value = liveGlassAmount,
+                                    valueRange = 0.15f..0.90f,
+                                    shape = shape,
+                                    containerColor = containerColor,
+                                    onValueChange = { liveGlassAmount = it },
+                                    onValueChangeFinished = {
+                                        val committed = liveGlassAmount
+                                        updateLook { it.copy(glassAmount = committed) }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -1040,7 +1077,7 @@ fun SettingsContent(
         ActiveDialog.BACKGROUND -> SingleChoiceDialog(
             title = stringResource(R.string.widget_background),
             options = Background.entries,
-            selected = settings.background,
+            selected = look.background,
             label = { stringResource(it.label) },
             description = {
                 when (it) {
@@ -1050,16 +1087,16 @@ fun SettingsContent(
                 }
             },
             onSelect = { picked ->
-                onUpdate { it.copy(background = picked) }
+                updateLook { it.copy(background = picked) }
                 activeDialog = null
             },
             onDismiss = { activeDialog = null },
         )
 
         ActiveDialog.SOLID_THEME_TONE -> ThemeToneDialog(
-            selected = settings.solidThemeTone,
+            selected = look.solidThemeTone,
             onSelect = { picked ->
-                onUpdate { it.copy(solidThemeTone = picked) }
+                updateLook { it.copy(solidThemeTone = picked) }
                 activeDialog = null
             },
             onDismiss = { activeDialog = null },
@@ -1067,10 +1104,10 @@ fun SettingsContent(
 
         ActiveDialog.SOLID_COLOR -> ColorPickerDialog(
             title = stringResource(R.string.background_color),
-            initialArgb = settings.solidColor,
+            initialArgb = look.solidColor,
             presets = SOLID_COLOR_PRESETS,
             onConfirm = { picked ->
-                onUpdate { it.copy(solidColor = picked) }
+                updateLook { it.copy(solidColor = picked) }
                 activeDialog = null
             },
             onDismiss = { activeDialog = null },
@@ -1079,11 +1116,11 @@ fun SettingsContent(
         ActiveDialog.GLASS_STYLE -> SingleChoiceDialog(
             title = stringResource(R.string.glass_type),
             options = GlassStyle.entries,
-            selected = settings.glassStyle,
+            selected = look.glassStyle,
             label = { stringResource(it.label) },
             description = { stringResource(it.description) },
             onSelect = { picked ->
-                onUpdate { it.copy(glassStyle = picked) }
+                updateLook { it.copy(glassStyle = picked) }
                 activeDialog = null
             },
             onDismiss = { activeDialog = null },
@@ -1091,10 +1128,10 @@ fun SettingsContent(
 
         ActiveDialog.GLASS_COLOR -> ColorPickerDialog(
             title = stringResource(R.string.glass_color),
-            initialArgb = settings.glassColor,
+            initialArgb = look.glassColor,
             presets = GLASS_COLOR_PRESETS,
             onConfirm = { picked ->
-                onUpdate { it.copy(glassColor = picked) }
+                updateLook { it.copy(glassColor = picked) }
                 activeDialog = null
             },
             onDismiss = { activeDialog = null },

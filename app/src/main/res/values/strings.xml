@@ -63,6 +63,11 @@
     <string name="lang_choose">Choose a language</string>
 
     <!-- Background -->
+    <string name="bg_target_home">Home screen</string>
+    <string name="bg_target_lock">Lock screen</string>
+    <string name="lock_same_as_home">Same as home screen</string>
+    <string name="lock_same_as_home_on">Dayline widgets on the lock screen use the home screen background</string>
+    <string name="lock_same_as_home_off">Dayline widgets on the lock screen use the background below</string>
     <string name="widget_background">Widget background</string>
     <string name="use_android_theme">Use Android theme</string>
     <string name="use_android_theme_sub">Match your wallpaper Material You color</string>
