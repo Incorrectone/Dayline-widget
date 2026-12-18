@@ -304,7 +304,7 @@
     <string name="engine_cloud">Google AI Studio</string>
     <string name="engine_cloud_desc">Your AI Studio model · sends upcoming event titles and dates to Google</string>
     <string name="brief_auto">Auto</string>
-    <string name="brief_auto_desc">Off on the slim 4×1 (dots beside the date), Scrollable on bigger sizes</string>
+    <string name="brief_auto_desc">Off on one-row widgets (dots beside the date), Scrollable on bigger sizes</string>
     <string name="brief_scroll">Scrollable</string>
     <string name="brief_scroll_desc">Outlook, headline and every upcoming event; scroll for more</string>
     <string name="brief_short">Short</string>

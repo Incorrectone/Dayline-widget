@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/hero-glossy-glass.png" alt="Dayline Wide 4x1 (Solid, dots on the side), Medium 4x2 in Glossy Glass, Wide 4x1 with a live flight card, and Large 4x3+ with a flight card and the full schedule" width="100%" />
+  <img src="docs/images/hero-glossy-glass.png" alt="Dayline on a 5-column home screen: Wide 5x1 (Solid, dots on the side), Medium 5x2 in Glossy Glass, Wide 5x1 with a live flight card, and Large 5x5 with a flight card and the full schedule" width="100%" />
 </p>
 
 ## Features
@@ -40,7 +40,13 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/brief-modes.png" alt="Brief modes on the Medium widget: Off with dots on the side, Scrollable, and Short" width="100%" />
+  <img src="docs/images/brief-modes.png" alt="Brief modes on the Medium 5x2 widget: Off with dots on the side, Scrollable, and Short" width="100%" />
+</p>
+
+On a 4-column home screen the same widgets fit narrower: long dates drop the weekday and the flight card stacks its status.
+
+<p align="center">
+  <img src="docs/images/four-columns.png" alt="Dayline on a 4-column home screen: Medium 4x2 in Glossy Glass, Large 4x3 with a flight card, Wide 4x1 and Large 4x5 in Solid" width="100%" />
 </p>
 
 Tap the widget to open your calendar at today. Settings live in the launcher's long-press edit button.
