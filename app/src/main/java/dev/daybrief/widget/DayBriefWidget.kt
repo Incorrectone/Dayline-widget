@@ -117,6 +117,19 @@ private fun fontScale(): Float = LocalContext.current.resources.configuration.fo
 @Composable
 private fun ut1TextW(ut1: Double, sp: Int): Float = textW(("UT1 − UTC: " + signed(ut1, 3) + " s").length, sp, fontScale()) + 8f
 
+/**
+ * Narrowest widget that gets the wide layouts: the picker's `minWidth`, so every 4-column widget qualifies.
+ * A 4-wide widget is only ~299 dp on a 5-column Lawnchair grid (and less on denser grids); 3-wide (~220 dp)
+ * stays on Tall / Small.
+ */
+private val WIDE_MIN_W = 250.dp
+
+/** Narrower flight cards put the status badge on its own line (side by side it clips: "LH 455 [ON"). */
+private val FLIGHT_CARD_MIN_W = 165.dp
+
+/** Narrower schedules lead rows with a bare icon instead of the 33 dp calendar tile, leaving room for the title. */
+private val ROW_TILE_MIN_W = 150.dp
+
 /** The optional add-event "+" circle on Large (bottom-right corner). */
 private val ADD_BUTTON = 36.dp
 
@@ -194,9 +207,9 @@ private fun Content(realSnap: Snapshot, realSt: Settings) {
     val now = System.currentTimeMillis()
     val zone = ZoneId.systemDefault()
     val mode = when {
-        size.width >= 300.dp && size.height < 170.dp -> LayoutMode.WIDE_THIN
-        size.width >= 300.dp && size.height < 270.dp -> LayoutMode.WIDE_MEDIUM
-        size.width >= 300.dp -> LayoutMode.LARGE
+        size.width >= WIDE_MIN_W && size.height < 170.dp -> LayoutMode.WIDE_THIN
+        size.width >= WIDE_MIN_W && size.height < 270.dp -> LayoutMode.WIDE_MEDIUM
+        size.width >= WIDE_MIN_W -> LayoutMode.LARGE
         size.height >= 220.dp -> LayoutMode.TALL
         else -> LayoutMode.SMALL
     }
@@ -449,7 +462,7 @@ private fun WideMediumLayout(
             cardHeight = 96.dp,
             includeFlight = true,
             includeOutlook = true,
-            badgeIcons = true,
+            badgeIcons = innerW - leftW - 14.dp >= ROW_TILE_MIN_W,
             narrowFlight = false,
             modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
             availH = contentH,
@@ -484,7 +497,11 @@ private fun LargeLayout(
     val useDedicatedNowPlayingCard = totalH >= 420.dp && (view.flight == null || totalH >= 560.dp)
     val cardNowPlaying = if (useDedicatedNowPlayingCard) activeNowPlaying(snap, st, now, includePaused = true) else null
     val pillNowPlaying = if (!useDedicatedNowPlayingCard) activeNowPlaying(snap, st, now, includePaused = false) else null
-    val outlookOnRight = view.flight != null || cardNowPlaying != null
+    // The left column holds the date, weather, busy slot and dots (~196 dp) plus the UT1 footer; a short 4x3
+    // has only ~60 dp left under them, so the flight card then goes on top of the schedule instead.
+    val leftCardH = if (leftW < 185.dp) 120.dp else 96.dp
+    val flightOnLeft = view.flight != null && contentH - 214.dp >= leftCardH
+    val outlookOnRight = flightOnLeft || cardNowPlaying != null
 
     Row(GlanceModifier.fillMaxSize()) {
         // Grouped into sub-columns (<= 6 direct children) so Glance never drops items past child #10.
@@ -547,10 +564,10 @@ private fun LargeLayout(
                     }
                 }
             }
-            val hasLeftCards = (!outlookOnRight && view.outlook != null) || view.flight != null || cardNowPlaying != null
+            val hasLeftCards = (!outlookOnRight && view.outlook != null) || flightOnLeft || cardNowPlaying != null
             if (hasLeftCards) {
                 LazyColumn(GlanceModifier.defaultWeight().fillMaxWidth().padding(top = 8.dp)) {
-                    view.flight?.let { f ->
+                    if (flightOnLeft) view.flight?.let { f ->
                         item(itemId = -11L) {
                             Box(GlanceModifier.fillMaxWidth().padding(bottom = 8.dp)) {
                                 FlightCard(
@@ -603,9 +620,9 @@ private fun LargeLayout(
             palette = palette,
             compact = false,
             cardHeight = 96.dp,
-            includeFlight = false,              // displayed on the left side with top priority
+            includeFlight = !flightOnLeft,      // on the left when it fits there, else on top of the schedule
             includeOutlook = outlookOnRight,    // moves to right column when flight or Now Playing uses left space
-            badgeIcons = true,
+            badgeIcons = innerW - leftW - 14.dp >= ROW_TILE_MIN_W,
             narrowFlight = false,
             modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
             availH = contentH,
@@ -1963,9 +1980,10 @@ private fun BriefColumn(
     bottomClearance: Dp = 0.dp,   // room kept free under the last row (the add-event "+" sits there)
 ) {
     val rowIcons = rememberRowIcons(st, palette)
+    val narrowCard = narrowFlight || widthDp < FLIGHT_CARD_MIN_W
     if (st.briefMode == BriefMode.SHORT) {
         ShortBrief(
-            view, st, palette, compact, includeFlight, includeOutlook, badgeIcons, narrowFlight,
+            view, st, palette, compact, includeFlight, includeOutlook, badgeIcons, narrowCard,
             availH - bottomClearance, widthDp, rowIcons, modifier,
         )
         return
@@ -1990,7 +2008,7 @@ private fun BriefColumn(
                                 e = f,
                                 live = view.flightStatus,
                                 palette = palette,
-                                narrow = narrowFlight,
+                                narrow = narrowCard,
                                 compactLines = true,
                                 modifier = GlanceModifier.fillMaxWidth(),
                             )
@@ -2008,7 +2026,7 @@ private fun BriefColumn(
                                 e = f,
                                 live = view.flightStatus,
                                 palette = palette,
-                                narrow = narrowFlight,
+                                narrow = narrowCard,
                                 modifier = GlanceModifier.fillMaxWidth(),
                             )
                             if (showScrollHint && moreLabel != null) {
@@ -2344,9 +2362,12 @@ private fun FlightCard(
                 }
             }
         }
-        Spacer(GlanceModifier.height(if (compactLines) 2.dp else 4.dp))
-        Text(e.title, style = style(if (narrow) 12 else 13, palette.ink, FontWeight.Bold), maxLines = if (compactLines) 1 else 2)
-        Spacer(GlanceModifier.height(1.dp))
+        // A narrow, short card (4-column 4x1) has no room for the title: the number is already in the header.
+        if (!(narrow && compactLines)) {
+            Spacer(GlanceModifier.height(if (compactLines) 2.dp else 4.dp))
+            Text(e.title, style = style(if (narrow) 12 else 13, palette.ink, FontWeight.Bold), maxLines = if (compactLines) 1 else 2)
+        }
+        Spacer(GlanceModifier.height(if (narrow && compactLines) 3.dp else 1.dp))
         Text(display.statusLine, style = style(11, palette.soft), maxLines = if (compactLines) 1 else 2)
     }
 }
@@ -2682,11 +2703,11 @@ private fun NowPlayingCard(
                     modifier = GlanceModifier.size(11.dp),
                 )
                 Spacer(GlanceModifier.width(4.dp))
-                Text(
-                    tr(if (track.isPlaying) R.string.now_playing else R.string.paused),
-                    style = style(10, accent, FontWeight.Bold),
-                    maxLines = 1,
-                )
+                val label = tr(if (track.isPlaying) R.string.now_playing else R.string.paused)
+                // Narrow cards (4-column Brief Off) shrink the label a little rather than cutting it ("NOW PLAYI…").
+                val room = widthDp.value - 40f
+                val labelSp = (10 downTo 8).firstOrNull { textW(label.length, it, fontScale(), bold = true) <= room } ?: 8
+                Text(label, style = style(labelSp, accent, FontWeight.Bold), maxLines = 1)
             }
             Spacer(GlanceModifier.height(3.dp))
             // Narrow cards give the title two lines instead of showing the artist, so the card keeps its height.

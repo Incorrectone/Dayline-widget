@@ -5,7 +5,7 @@ Native Android home-screen widget (Kotlin, Jetpack Glance) branded **Dayline**, 
 - **App IDs**: release `applicationId = "dayline.widget"` (since 2026-12-18, with the switch to signed releases); debug builds add `applicationIdSuffix = ".debug"` and the label "Dayline Debug" (`src/debug/res`), so both install side by side. The Kotlin package / `namespace` stays `dev.daybrief`. adb: `dayline.widget.debug/dev.daybrief.ui.MainActivity`, `run-as dayline.widget.debug` (demo mode and `run-as` need the debuggable build).
 - **On the owner's phone**: the signed **Dayline** comes from Obtainium; the home-screen widgets are deliberately from **Dayline Debug**, so every `adb install` shows up on them. Don't suggest moving them to the release app.
 
-## Status (as of 2026-12-18: v0.2.1 released: row icons with cake / plane, next alarm, add-event button, flight-detector fix)
+## Status (as of 2026-12-18: v0.2.2 released: 4-column widgets get the wide layouts; v0.2.1: row icons with cake / plane, next alarm, add-event button, flight-detector fix)
 
 - **v0.2.0** is the first signed, versioned release (Obtainium-ready). The code compiles cleanly (`:app:assembleDebug`, `:app:assembleRelease`, `:app:lintVitalRelease`), is MIT-licensed (`LICENSE`), and runs on the Pixel 10 with:
   - Live Open-Meteo weather (`°C`/`°F`/`K`), US AQI (color-coded), and wind speed + 8-point compass bearing.
@@ -94,18 +94,21 @@ Resources: `res/values/strings.xml` + `res/values-de/strings.xml` (all UI text; 
 
 Responsive across five size classes via `LocalSize.current` (`24 dp` outer corner radius). Every layout receives `contentH` (needed by Short/Off height budgeting).
 
+- **Width classes**: the wide layouts start at `WIDE_MIN_W = 250 dp` (the picker's `minWidth`). On the owner's 5-column Lawnchair grid a 4-wide widget is only **299.4 dp** (786 px), 5-wide 378 dp, 3-wide 220 dp; it used to be 300 dp, which sent every 4-wide widget to Tall/Small. Home page 4 holds 4-wide Wide / Medium / Large (4×3, 294 dp tall) for checking; pages 2–3 hold the 5-wide and narrow ones. Check both widths after layout changes.
+- **Narrow parts by measured width** (not by size class): `FLIGHT_CARD_MIN_W = 165 dp` (narrower cards put the badge on its own line; narrow + `compactLines` on the 4×1 also drops the title, which repeats the number), `ROW_TILE_MIN_W = 150 dp` (narrower schedules use the bare 14 dp row icon instead of the calendar tile), and the Now Playing label shrinks 10 → 8 sp to fit. Large puts the flight card on the left only if it fits under the dots (`flightOnLeft`: `contentH − 214 dp ≥` card height); otherwise it goes on top of the schedule (short 4×3 at any width).
+
 - **Busy / Now Playing slot (all layouts)**: always a fixed `SLOT_H = 20 dp` row with `SLOT_GAP_TOP = 6 dp` above and `SLOT_GAP_BOTTOM = 4 dp` before the dots, so text, pill and flipper never shift neighbours. Pill bitmaps are rendered at `20 dp`; projected (Glossy) pills lift content `2 dp` off the baked shadow.
 
-- **Wide Thin (`w >= 300 dp`, `h < 170 dp` — main hero 4×1 / 5×1)**:
+- **Wide Thin (`w >= 250 dp`, `h < 170 dp` — main hero 4×1 / 5×1)**:
   - Padding: `18 dp` horizontal, `5 dp` vertical (`< 100 dp`, a one-row 4×1 is ~87 dp), `8 dp` (`< 140 dp`) or `12 dp`. When `contentH < 84 dp` the left column goes tight (40 dp leaf, 2 dp gap) and drops the busy text line if it still won't fit above the UT1/AQI footer (a playing song keeps its pill).
   - Left column (`46%` inner width, clamped `146–220 dp`, anchored regardless of dots toggle):
     - Date leaf (`46 dp`, Android `ZoneId.systemDefault()`), weather icon (`19 dp`) + temp (`18 sp` bold, `°C`/`°F`/`K`) + weekday (`13 sp`), `2×15` dots (or full weekday + sky condition & daily high/low when dots are off), `13 sp` bold busy line (alternating with compact `20 dp`-capped Now Playing bubble when playing: 15 s / 5 s), and bottom footer row with `UT1 − UTC: −0.106 s` left + color-coded `AQI` & compact wind right (both `9 sp`, both **regular** weight when sharing the row: bold glyphs sit ~1 px lower and look misaligned).
   - Right column: Scrollable `LazyColumn` with vertically centered `FlightCard` + subtle `⌄ N upcoming` scroll hint on top when active, followed by outlook, headline, and compact event rows.
-- **Wide Medium (`w >= 300 dp`, `170 dp <= h < 270 dp` — 4×2 / 5×2)**:
+- **Wide Medium (`w >= 250 dp`, `170 dp <= h < 270 dp` — 4×2 / 5×2)**:
   - Padding: `18 dp` horizontal, `12 dp` vertical (`< 215 dp`) or `15 dp`.
   - Left column (`42%`): compact Leaf (`40 dp`) + weekday/temp, sky/high-low, `AQI · wind`, place name, `13 sp` busy/Now Playing slot, `3×10` dots, pinned `UT1 − UTC:` footer.
   - Right column: Scrollable `LazyColumn` with `FlightCard`, outlook, headline, and agenda rows led by row icons (see Event row icons).
-- **Large (`w >= 300 dp`, `h >= 270 dp` — 4×3+ dashboard)**:
+- **Large (`w >= 250 dp`, `h >= 270 dp` — 4×3+ dashboard)**:
   - Padding: `18 dp` horizontal, `13 dp` vertical (`< 340 dp`) or `16 dp`.
   - Left column (`44%`, grouped into sub-columns under Glance's 10-child cap):
     - Leaf + full weekday, temp, sky/high-low, `AQI · wind`, place name.
@@ -113,9 +116,9 @@ Responsive across five size classes via `LocalSize.current` (`24 dp` outer corne
     - When `h >= 420 dp` (tall `4×4`/`4×5+`): `13 sp` busy count stays permanently above `3×10` dots, and a dedicated `NowPlayingCard` (with **Play/Pause** and **Stop** controls) renders below `FlightCard`.
     - Weighted scrollable `LazyColumn` prioritizes `FlightCard` first then `NowPlayingCard`, above a permanently pinned `UT1 − UTC:` footer.
   - Right column: Full-height scrollable schedule (`outlook` moves to the top of the right column whenever a flight or dedicated Now Playing card uses the left space; otherwise stays on the left under the dots) + `headline` + event rows led by row icons.
-- **Tall (`w < 300 dp`, `h >= 220 dp`)**:
+- **Tall (`w < 250 dp`, `h >= 220 dp`)**:
   - Static header: Leaf + temp/weekday (with `AQI / wind` top-right when `innerW >= 165 dp`, or on its own compact line below the header when narrow), `13 sp` busy/Now Playing slot, `2×15` or `3×10` dots, and `UT1 − UTC:` above the scrollable `LazyColumn`. Short budgets against `headerEstH`.
-- **Small (`w < 300 dp`, `h < 220 dp`)**:
+- **Small (`w < 250 dp`, `h < 220 dp`)**:
   - Tiny (`h < 140 dp`) via `TinyHeader`: narrowest (`innerW < 165 dp`) shows only Leaf + temp/`Thu` + an `AQI · wind` line (no brief; an active flight swaps in `CompactFlightStrip`). Wider tiny: AQI (`11 sp` bold) + wind stacked at the right edge of the header, then the scrollable brief (Short: one headline line; Off: header only, centered).
   - Square (`2×2` / `3×2`): Leaf + temp/weekday + `3×10` dots on top, scrollable brief (`FlightCard` + `⌄ N upcoming` hint) in middle, `UT1 − UTC:` + `AQI · wind` footer.
 - **30-day dots**: Every day gets an equal-width cell (`cellW = room / cols`) so the grid spreads edge to edge and columns stay aligned even under the larger cake/plane icons; dot `maxDot` `6.8 dp` (10-col) / `6.2 dp` (15-col) plus Glossy shadow margin. `spacious = true` (Brief Off side panel / Tall Off) uses `dot = 0.6 × cellW` (≤ `13 dp`) with row gaps equal to column gaps. Defaults use Material You dynamic colors (`primary` busy dots, `tertiary` personal birthdays excluding holiday calendars, `secondary` flight markers, hollow ring for today).
