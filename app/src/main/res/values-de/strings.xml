@@ -319,6 +319,7 @@
     <string name="allow_calendar_in_app">Kalenderzugriff in der App erlauben</string>
     <string name="high_low">Max./Min. %1$s</string>
     <string name="pattern_row_date" translatable="false">EEE, d. MMM</string>
+    <string name="pattern_row_date_short" translatable="false">d. MMM</string>
     <string name="pattern_day_month" translatable="false">d. MMM</string>
     <string name="range_same_month">%1$d.–%2$d. %3$s</string>
     <string name="sky_clear">Klar</string>

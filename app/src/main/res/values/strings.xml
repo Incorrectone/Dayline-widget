@@ -340,6 +340,8 @@
     <string name="high_low">High / low %1$s</string>
     <!-- java.time patterns: a row date like "Thu, Dec 19" and a day like "19 Dec" -->
     <string name="pattern_row_date" translatable="false">EEE, MMM d</string>
+    <!-- Narrow schedules (4-column widgets): the same date without the weekday, so the time still fits. -->
+    <string name="pattern_row_date_short" translatable="false">MMM d</string>
     <string name="pattern_day_month" translatable="false">d MMM</string>
     <string name="range_same_month">%1$d–%2$d %3$s</string>
     <string name="range_days" translatable="false">%1$s–%2$s</string>

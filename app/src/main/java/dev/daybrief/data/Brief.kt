@@ -25,7 +25,8 @@ data class BriefView(
     val upcomingCount: Int = rows.size,  // all upcoming events; [rows] is capped for the widget's list
 )
 
-data class BriefRow(val id: Long, val title: String, val meta: String, val event: Event)
+/** [metaShort] drops the weekday ("Dec 19 · 08:00") for schedules too narrow for [meta] ("Sat, Dec 19 · 08:00"). */
+data class BriefRow(val id: Long, val title: String, val meta: String, val event: Event, val metaShort: String = meta)
 
 object FlightDetector {
     private val FLIGHT_WORD = Regex("""\bflight\b""", RegexOption.IGNORE_CASE)
@@ -152,6 +153,7 @@ object Brief {
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withZone(zone)
         val date = DateTimeFormatter.ofPattern(l.s(R.string.pattern_row_date), locale)
+        val dateShort = DateTimeFormatter.ofPattern(l.s(R.string.pattern_row_date_short), locale)
         val dayMonth = DateTimeFormatter.ofPattern(l.s(R.string.pattern_day_month), locale)
         val monthOnly = DateTimeFormatter.ofPattern("MMM", locale)
 
@@ -225,8 +227,8 @@ object Brief {
 
         // Widget lists travel as one RemoteViews with a size limit: cap the rows, keep the true count.
         val rows = later.take(MAX_ROWS).map { e ->
-            val meta = date.format(dayOf(e, zone)) + if (e.allDay) "" else " · " + compactTime(time.format(Instant.ofEpochMilli(e.begin)))
-            BriefRow(e.id * 31 + e.begin, e.title, meta, e)
+            val at = if (e.allDay) "" else " · " + compactTime(time.format(Instant.ofEpochMilli(e.begin)))
+            BriefRow(e.id * 31 + e.begin, e.title, date.format(dayOf(e, zone)) + at, e, dateShort.format(dayOf(e, zone)) + at)
         }
 
         val flight = if (!st.contextCards) null else live.firstOrNull {

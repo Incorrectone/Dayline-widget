@@ -393,7 +393,11 @@ private fun WideMediumLayout(
                     Leaf(today, palette, compactWidth = true)
                     Spacer(GlanceModifier.width(9.dp))
                     Column {
-                        Text(DateTimeFormatter.ofPattern("EEE", locale).format(today), style = style(14, palette.ink, FontWeight.Bold), maxLines = 1)
+                        // Full weekday ("Friday") when it fits beside the leaf; "Fri" only on the narrowest columns.
+                        val fullDay = DateTimeFormatter.ofPattern("EEEE", locale).format(today)
+                        val dayText = if (textW(fullDay.length, 14, fs, bold = true) <= leftW.value - 49f) fullDay
+                        else DateTimeFormatter.ofPattern("EEE", locale).format(today)
+                        Text(dayText, style = style(14, palette.ink, FontWeight.Bold), maxLines = 1)
                         if (st.showWeather && w != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Image(ImageProvider(skyIcon(w)), contentDescription = skyWord(w.code), modifier = GlanceModifier.size(15.dp))
@@ -896,7 +900,7 @@ private fun SmallLayout(
                     }
                 }
                 items(view.rows, itemId = { it.id }) { r ->
-                    EventRow(r, st.tapRows, palette, badgeIcon = false, icons = rowIcons)
+                    EventRow(r, st.tapRows, palette, badgeIcon = false, icons = rowIcons, widthDp = innerW)
                 }
             }
         }
@@ -1601,7 +1605,7 @@ private fun ShortBrief(
             maxLines = headLines,
             modifier = GlanceModifier.padding(bottom = if (compact) 2.dp else 6.dp),
         )
-        rows.forEach { r -> EventRow(r, st.tapRows, palette, badgeIcons, rowIcons) }
+        rows.forEach { r -> EventRow(r, st.tapRows, palette, badgeIcons, rowIcons, widthDp) }
     }
 }
 
@@ -2062,7 +2066,7 @@ private fun BriefColumn(
             )
         }
         items(view.rows, itemId = { it.id }) { r ->
-            EventRow(r, st.tapRows, palette, badgeIcons, rowIcons)
+            EventRow(r, st.tapRows, palette, badgeIcons, rowIcons, widthDp)
         }
         // Lets the last row scroll clear of the "+".
         if (bottomClearance > 0.dp) item(itemId = -20L) { Spacer(GlanceModifier.height(bottomClearance)) }
@@ -2141,7 +2145,10 @@ private fun EventRow(
     palette: WidgetPalette,
     badgeIcon: Boolean,
     icons: RowIcons,
+    widthDp: Dp = Dp.Infinity,   // the whole row; the date drops its weekday when the full one won't fit
 ) {
+    val textRoom = widthDp.value - (if (badgeIcon) 41f else 21f)
+    val meta = if (textW(r.meta.length, 11, fontScale()) <= textRoom) r.meta else r.metaShort
     var m = GlanceModifier.fillMaxWidth().padding(vertical = if (badgeIcon) 4.dp else 3.dp)
     if (tappable) m = m.clickable(actionStartActivity(eventIntent(r.event)))
     val sym = rowSymbol(r.event, icons, palette)
@@ -2173,7 +2180,7 @@ private fun EventRow(
         }
         Column(GlanceModifier.defaultWeight()) {
             Text(r.title, style = style(12, palette.ink), maxLines = 2)
-            Text(r.meta, style = style(11, palette.soft), maxLines = 1)
+            Text(meta, style = style(11, palette.soft), maxLines = 1)
         }
     }
 }
